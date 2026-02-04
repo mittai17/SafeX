@@ -9,10 +9,24 @@ from backend.app.core.db import get_session
 from backend.app.models.schema import User
 from typing import Optional
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/v1/auth/login")
 oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="api/v1/auth/login", auto_error=False)
 
-async def get_current_user(token: str = Depends(oauth2_scheme), session: AsyncSession = Depends(get_session)) -> User:
+async def get_current_user(token: Optional[str] = Depends(oauth2_scheme_optional), session: AsyncSession = Depends(get_session)) -> User:
+    if not token:
+        if settings.REQUIRE_AUTH:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Not authenticated",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        result = await session.execute(select(User).limit(1))
+        user = result.scalars().first()
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="No users available. Seed a user or enable demo mode.",
+            )
+        return user
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",

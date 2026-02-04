@@ -243,6 +243,12 @@ export default function ToolsPage() {
         </div>
     );
 
+    const fetchHuntRuns = async () => {
+        if (isDemo) return;
+        const runs = await apiFetch('/api/v1/hunts/runs', { auth: true });
+        if (runs.ok) setHuntRuns(await runs.json());
+    };
+
     const huntColumns = [
         { title: 'Name', dataIndex: 'name', key: 'name' },
         { title: 'Query', dataIndex: 'query', key: 'query' },
@@ -282,12 +288,6 @@ export default function ToolsPage() {
             )
         }
     ];
-
-    const fetchHuntRuns = async () => {
-        if (isDemo) return;
-        const runs = await apiFetch('/api/v1/hunts/runs', { auth: true });
-        if (runs.ok) setHuntRuns(await runs.json());
-    };
 
     const detectionColumns = [
         { title: 'Name', dataIndex: 'name', key: 'name' },

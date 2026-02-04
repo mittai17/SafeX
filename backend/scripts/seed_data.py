@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import select
 from backend.app.core.db import engine
-from backend.app.models.schema import Tenant, User, Asset, Alert, Case, Evidence, CaseActivityLog, Metric
+from backend.app.models.schema import Tenant, User, Asset, Alert, Case, Evidence, CaseActivityLog, Metric, Hunt, DetectionRule, Playbook
 from passlib.context import CryptContext
 import json
 import uuid
@@ -178,6 +178,114 @@ async def seed():
             session.add(m)
         await session.commit()
         print("✅ Generated 20 Live Metrics")
+
+        # 8. Detection Packs (MITRE-mapped)
+        detection_packs = [
+            {
+                "name": "Brute Force Authentication",
+                "description": "Detect repeated failed logins within short period",
+                "severity": "High",
+                "query": "Failed password",
+                "mitre": ["T1110"]
+            },
+            {
+                "name": "Suspicious PowerShell Encoded",
+                "description": "PowerShell execution with encoded command",
+                "severity": "Medium",
+                "query": "powershell -enc",
+                "mitre": ["T1059"]
+            },
+            {
+                "name": "Credential Dumping Indicators",
+                "description": "Strings referencing LSASS or mimikatz",
+                "severity": "High",
+                "query": "lsass",
+                "mitre": ["T1003"]
+            },
+            {
+                "name": "RDP Lateral Movement",
+                "description": "RDP logon activity spikes or unexpected host",
+                "severity": "Medium",
+                "query": "RDP",
+                "mitre": ["T1021"]
+            }
+        ]
+
+        for pack in detection_packs:
+            res = await session.execute(select(DetectionRule).where(DetectionRule.name == pack["name"]))
+            if not res.scalars().first():
+                session.add(DetectionRule(
+                    tenant_id=tenant.id,
+                    name=pack["name"],
+                    description=pack["description"],
+                    severity=pack["severity"],
+                    query=pack["query"],
+                    mitre_tags=json.dumps(pack["mitre"]),
+                    enabled=True,
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow()
+                ))
+        await session.commit()
+        print("✅ Seeded Detection Packs")
+
+        # 9. Hunts
+        hunts = [
+            {
+                "name": "Find Encoded PowerShell",
+                "description": "Search evidence for encoded PowerShell usage",
+                "query": "powershell -enc",
+                "mitre": ["T1059"]
+            },
+            {
+                "name": "Credential Access Artifacts",
+                "description": "Search for credential dump indicators",
+                "query": "mimikatz",
+                "mitre": ["T1003"]
+            }
+        ]
+        for h in hunts:
+            res = await session.execute(select(Hunt).where(Hunt.name == h["name"]))
+            if not res.scalars().first():
+                session.add(Hunt(
+                    tenant_id=tenant.id,
+                    name=h["name"],
+                    description=h["description"],
+                    query=h["query"],
+                    mitre_tags=json.dumps(h["mitre"]),
+                    enabled=True,
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow()
+                ))
+        await session.commit()
+        print("✅ Seeded Threat Hunts")
+
+        # 10. Playbooks
+        playbooks = [
+            {
+                "name": "Isolate + Collect Snapshot",
+                "description": "Quarantine asset and collect forensics snapshot",
+                "steps": [
+                    {"action": "collect_evidence", "description": "Acquire forensics snapshot"},
+                    {"action": "collect_processes", "description": "Acquire process list"},
+                    {"action": "quarantine", "description": "Isolate host"},
+                    {"action": "notify", "description": "Notify incident lead"}
+                ]
+            }
+        ]
+        for pb in playbooks:
+            res = await session.execute(select(Playbook).where(Playbook.name == pb["name"]))
+            if not res.scalars().first():
+                session.add(Playbook(
+                    tenant_id=tenant.id,
+                    name=pb["name"],
+                    description=pb["description"],
+                    steps_json=json.dumps(pb["steps"]),
+                    enabled=True,
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow()
+                ))
+        await session.commit()
+        print("✅ Seeded Playbooks")
 
 if __name__ == "__main__":
     asyncio.run(seed())

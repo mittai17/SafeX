@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { Table, Tag, Button, Modal, Space, Typography, Select, Form, message, Tabs, Input } from 'antd';
 import { PlusOutlined, UserAddOutlined, ApartmentOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { apiFetch, getToken } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -31,7 +31,6 @@ export default function AdminPage() {
             return;
         }
 
-        const token = getToken();
         try {
             const res = await apiFetch('/api/v1/admin/tenants', { auth: true });
             if (res.ok) {
@@ -56,7 +55,6 @@ export default function AdminPage() {
             return;
         }
 
-        const token = getToken();
         try {
             const res = await apiFetch('/api/v1/admin/users', { auth: true });
             if (res.ok) {
@@ -81,7 +79,6 @@ export default function AdminPage() {
             return;
         }
 
-        const token = getToken();
         try {
             const res = await apiFetch('/api/v1/admin/tenants', {
                 method: 'POST',
@@ -110,7 +107,6 @@ export default function AdminPage() {
             return;
         }
 
-        const token = getToken();
         try {
             const res = await apiFetch('/api/v1/admin/users', {
                 method: 'POST',

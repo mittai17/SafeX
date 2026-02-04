@@ -14,7 +14,6 @@ import {
     HddOutlined,
     SettingOutlined
 } from '@ant-design/icons';
-import { getToken } from '@/lib/api';
 
 const { Header, Content, Footer, Sider } = Layout;
 const { Title } = Typography;
@@ -85,14 +84,6 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
             setOpenKeys([]);
         }
     }, [selectedKey]);
-
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (!demo && !getToken()) {
-            router.push('/login');
-        }
-    }, [router]);
 
     const pageTitle = useMemo(() => {
         if (pathname.startsWith('/assets')) return 'Asset Inventory';

@@ -12,7 +12,82 @@ The development environment includes hot-reloading and simulated agents.
 ```
 - **Frontend**: [http://localhost:3000](http://localhost:3000)
 - **Backend API**: [http://localhost:8000/docs](http://localhost:8000/docs)
-- **Credentials**: `admin@cyberguard.local` / `securepassword`
+- **Auth**: Disabled by default for demo speed. Enable with `REQUIRE_AUTH=true`.
+
+## 🧠 Live + Deep AI (Hybrid)
+**Live AI (Local, always-on)** runs via Ollama for fast, safe summaries and next steps.  
+**Deep AI (On-demand)** runs via OpenRouter only when a user explicitly clicks “Run Deep Analysis”.
+
+Recommended local model (from your Ollama list):
+```
+OLLAMA_MODEL=mistral:7b-instruct-q5_K_M
+```
+
+Optional Deep AI config:
+```
+OPENROUTER_API_KEY=...
+OPENROUTER_MODEL=openai/gpt-4o-mini
+```
+
+## 🌐 Cross-Platform Start
+
+### Windows (PowerShell)
+```powershell
+.\start.ps1
+.\agent\start_agent.ps1
+```
+
+### Windows (CMD)
+```cmd
+start.cmd
+agent\start_agent.ps1
+```
+
+### macOS / Linux
+```bash
+./start.sh
+./agent/start_agent.sh
+```
+
+## 🔄 Auto-Update Scripts
+
+### macOS / Linux
+```bash
+./scripts/update.sh
+```
+
+### Windows (PowerShell)
+```powershell
+.\scripts\update.ps1
+```
+
+### Windows (CMD)
+```cmd
+scripts\update.cmd
+```
+
+## 🧩 System Services
+
+### Linux (systemd)
+Copy service files from `deploy/systemd/` to `/etc/systemd/system/`, then:
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable cyberguard-backend cyberguard-frontend cyberguard-agent
+sudo systemctl start cyberguard-backend cyberguard-frontend cyberguard-agent
+```
+
+### Windows Services
+Run as Administrator:
+```powershell
+.\deploy\windows\install_services.ps1 -Root "C:\cyberguard"
+Start-Service CyberGuardBackend
+Start-Service CyberGuardAgent
+```
+
+Remove:
+```powershell
+.\deploy\windows\uninstall_services.ps1
+```
 
 ## ☁️ Production Deployment
 We provide a **1-Click Deployment Script** for Cloud environments (AWS/GCP/Azure).

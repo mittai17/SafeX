@@ -14,8 +14,20 @@ BACKEND_URL = "http://localhost:8000/api/ingest"
 VULN_URL = "http://localhost:8000/api/v1/assets/vulnerability"
 FORENSICS_URL = "http://localhost:8000/api/v1/forensics/snapshot"
 HOSTNAME = socket.gethostname()
-IP_ADDRESS = socket.gethostbyname(HOSTNAME)
 OS_INFO = f"{platform.system()} {platform.release()}"
+
+def _get_primary_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except Exception:
+        try:
+            return socket.gethostbyname(HOSTNAME)
+        except Exception:
+            return "127.0.0.1"
+
+IP_ADDRESS = _get_primary_ip()
 DEMO_MODE = os.getenv("CYBERGUARD_DEMO") == "1"
 FORENSICS_INTERVAL = int(os.getenv("FORENSICS_INTERVAL", "30"))
 AGENT_TOKEN = os.getenv("AGENT_TOKEN", "")
@@ -88,9 +100,13 @@ def check_vulnerabilities():
     except Exception as e:
         print(f"Error scanning ports: {e}")
 
-    # 2. REAL: SSH Root Login enabled
+    # 2. REAL: SSH Root Login enabled (Linux/macOS only if file exists)
+    sshd_paths = ["/etc/ssh/sshd_config", "/etc/sshd_config"]
+    sshd_path = next((p for p in sshd_paths if os.path.exists(p)), None)
     try:
-        with open("/etc/ssh/sshd_config", "r", encoding="utf-8", errors="ignore") as f:
+        if not sshd_path:
+            raise FileNotFoundError
+        with open(sshd_path, "r", encoding="utf-8", errors="ignore") as f:
             for line in f:
                 stripped = line.strip()
                 if not stripped or stripped.startswith("#"):
@@ -108,7 +124,7 @@ def check_vulnerabilities():
     except Exception as e:
         print(f"Error reading sshd_config: {e}")
 
-    # 3. REAL: Outdated packages (CachyOS/Arch)
+    # 3. REAL: Outdated packages (CachyOS/Arch only)
     try:
         if shutil.which("pacman"):
             result = subprocess.run(
@@ -274,6 +290,14 @@ def main():
                         }
                         requests.post("http://localhost:8000/api/evidence", json=evidence, headers=HEADERS)
                         print("[+] Evidence Uploaded!")
+                    elif cmd == "acquire_snapshot":
+                        print("[*] Executing Snapshot Acquisition...")
+                        snapshot = collect_forensics_snapshot()
+                        try:
+                            requests.post(FORENSICS_URL, json=snapshot, timeout=5, headers=HEADERS)
+                            print("[+] Snapshot Uploaded!")
+                        except Exception as e:
+                            print(f"[!] Snapshot upload failed: {e}")
                         
             else:
                 print(f"[!] Backend Error: {response.status_code}")

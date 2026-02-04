@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
-import { apiFetch, getToken } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 import { Table, Tag, Button, Modal, Space, Typography, Select, Form, message, Timeline, Tabs, Progress, List, Divider, Input, Upload, Switch, Tooltip } from 'antd';
 import { FileProtectOutlined, EyeOutlined, DownloadOutlined, PlusCircleOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
@@ -325,7 +325,6 @@ export default function ForensicsPage() {
             return;
         }
 
-        const token = getToken();
         try {
             const res = await apiFetch('/api/v1/cases', { auth: true });
             if (res.ok) {
@@ -375,7 +374,6 @@ export default function ForensicsPage() {
             return;
         }
 
-        const token = getToken();
         try {
             const res = await apiFetch(`/api/v1/cases/${values.case_id}/evidence/${evidenceToLink.id}`, {
                 method: 'POST',
@@ -401,7 +399,6 @@ export default function ForensicsPage() {
             return;
         }
 
-        const token = getToken();
         try {
             const res = await apiFetch(`/api/v1/forensics/evidence/${record.id}/download`, {
                 auth: true

@@ -1,7 +1,7 @@
 
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import HistoryChart from '@/components/dashboard/HistoryChart';
 import StatusDonut from '@/components/dashboard/StatusDonut';
@@ -9,8 +9,8 @@ import RecentAlarmsList from '@/components/dashboard/RecentAlarmsList';
 import EvidenceList from '@/components/dashboard/EvidenceList';
 import RiskyAssetsTable from '@/components/dashboard/RiskyAssetsTable';
 import ReactECharts from 'echarts-for-react';
-import { apiFetch } from '@/lib/api';
-import { Typography, Row, Col, Statistic, Tag, Button, Space, message, Layout } from 'antd';
+import { apiFetch, buildApiUrl } from '@/lib/api';
+import { Typography, Row, Col, Statistic, Tag, Button, Space, message } from 'antd';
 import {
   DesktopOutlined,
   CloudServerOutlined,
@@ -31,9 +31,14 @@ export default function DashboardPage() {
   const [data, setData] = useState<any>(null);
   const [evidence, setEvidence] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
-  const [aiSummary, setAiSummary] = useState<any>(null);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [liveAi, setLiveAi] = useState<any>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveStreamActive, setLiveStreamActive] = useState(false);
+  const liveStreamRef = useRef(false);
+  const [deepAi, setDeepAi] = useState<any>(null);
+  const [deepLoading, setDeepLoading] = useState(false);
+  const [deepError, setDeepError] = useState<string | null>(null);
   const [heatmap, setHeatmap] = useState<any>(null);
   const [timeline, setTimeline] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -68,15 +73,17 @@ export default function DashboardPage() {
         setHeatmap(await heatRes.json());
       }
 
-      setAiLoading(true);
-      setAiError(null);
-      const aiRes = await apiFetch('/api/v1/ai/dashboard', { auth: true });
-      if (aiRes.ok) {
-        setAiSummary(await aiRes.json());
-      } else {
-        setAiError('AI summary unavailable');
+      if (!liveStreamRef.current) {
+        setLiveLoading(true);
+        setLiveError(null);
+        const aiRes = await apiFetch('/api/v1/ai/live', { auth: true });
+        if (aiRes.ok) {
+          setLiveAi(await aiRes.json());
+        } else {
+          setLiveError('Live AI unavailable');
+        }
+        setLiveLoading(false);
       }
-      setAiLoading(false);
 
       const primaryHost = dashboardJson?.devices?.[0]?.hostname;
       if (primaryHost) {
@@ -87,8 +94,40 @@ export default function DashboardPage() {
       }
     } catch (error) {
       console.error("Failed to fetch dashboard data", error);
-      setAiError('AI summary unavailable');
-      setAiLoading(false);
+      if (!liveStreamRef.current) {
+        setLiveError('Live AI unavailable');
+        setLiveLoading(false);
+      }
+    }
+  };
+
+  const runDeepAnalysis = async () => {
+    const demo = typeof window !== 'undefined' && localStorage.getItem('demoMode') === 'true';
+    if (demo) {
+      setDeepAi({
+        summary: 'Deep analysis indicates potential credential access attempts with lateral movement indicators.',
+        recommendations: [
+          'Review authentication telemetry and isolate affected hosts.',
+          'Validate recent admin privilege escalations.',
+          'Run full disk and memory acquisition on top-risk endpoints.'
+        ],
+        root_cause: 'Likely credential stuffing leading to abnormal process execution patterns.'
+      });
+      return;
+    }
+    setDeepLoading(true);
+    setDeepError(null);
+    try {
+      const res = await apiFetch('/api/v1/ai/dashboard', { auth: true });
+      if (res.ok) {
+        setDeepAi(await res.json());
+      } else {
+        setDeepError('Deep AI unavailable');
+      }
+    } catch {
+      setDeepError('Deep AI unavailable');
+    } finally {
+      setDeepLoading(false);
     }
   };
 
@@ -137,13 +176,15 @@ export default function DashboardPage() {
         summary: { total: 24, online: 22, offline: 2, open_vulns: openVulns, critical_assets: criticalAssets, avg_risk: 0 },
         devices: demoDevices
       });
-      setAiSummary({
-        summary: 'Multiple endpoints show elevated risk with network spikes and authentication anomalies.',
-        recommendations: [
-          'Isolate top risk hosts and investigate authentication failures.',
-          'Patch high severity vulnerabilities and enforce MFA.',
-          'Review outbound traffic for potential exfiltration.'
-        ]
+      setLiveAi({
+        summary: 'Live telemetry shows elevated CPU and network bursts across multiple endpoints.',
+        why: 'Sustained spikes often correlate with incident activity or runaway processes.',
+        next_steps: [
+          'Inspect top risk hosts for unusual processes.',
+          'Validate recent login failures and exposed ports.',
+          'Confirm high severity vulnerabilities are patched.'
+        ],
+        confidence: 'Medium'
       });
       setHeatmap({
         days: Array(7).fill(0).map((_, i) => new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10)),
@@ -179,6 +220,40 @@ export default function DashboardPage() {
     fetchData();
     const interval = setInterval(fetchData, 5000);
     return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    liveStreamRef.current = liveStreamActive;
+  }, [liveStreamActive]);
+
+  useEffect(() => {
+    const demo = typeof window !== 'undefined' && localStorage.getItem('demoMode') === 'true';
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    if (demo || !token || typeof window === 'undefined' || !('EventSource' in window)) {
+      setLiveStreamActive(false);
+      return;
+    }
+    const url = buildApiUrl(`/api/v1/ai/live/stream?token=${encodeURIComponent(token)}&interval=8`);
+    const es = new EventSource(url);
+    setLiveStreamActive(true);
+    es.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        setLiveAi(data);
+        setLiveError(null);
+      } catch (e) {
+        setLiveError('Live AI stream parse error');
+      }
+    };
+    es.onerror = () => {
+      setLiveStreamActive(false);
+      setLiveError('Live AI stream disconnected');
+      es.close();
+    };
+    return () => {
+      es.close();
+      setLiveStreamActive(false);
+    };
   }, []);
 
   const devices = data?.devices || [];
@@ -315,19 +390,46 @@ export default function DashboardPage() {
         <Col xs={24} lg={8}>
           <Space direction="vertical" style={{ width: '100%' }} size={24}>
             <div className="glass-panel" style={{ padding: '20px', borderRadius: '16px' }}>
-              <h3 style={{ color: '#f0f6fc', marginBottom: 8 }}>AI Executive Summary</h3>
-              {aiError && <Text style={{ color: '#faad14' }}>{aiError}</Text>}
+              <h3 style={{ color: '#f0f6fc', marginBottom: 8 }}>Live AI (Local)</h3>
+              {liveError && <Text style={{ color: '#faad14' }}>{liveError}</Text>}
               <Text style={{ color: '#8b949e', display: 'block', marginTop: 8 }}>
-                {aiSummary?.summary || (aiLoading ? 'Generating summary...' : 'AI summary not available.')}
+                {liveAi?.summary || (liveLoading ? 'Generating live summary...' : 'Live AI summary not available.')}
               </Text>
-              <div style={{ marginTop: 12 }}>
-                <Title level={5} style={{ color: '#f0f6fc', marginBottom: 6 }}>Recommendations</Title>
+              <div style={{ marginTop: 10 }}>
+                <Text style={{ color: '#8b949e', fontSize: 12 }}>
+                  <strong style={{ color: '#c9d1d9' }}>Why it matters:</strong> {liveAi?.why || '—'}
+                </Text>
+              </div>
+              <div style={{ marginTop: 10 }}>
+                <Title level={5} style={{ color: '#f0f6fc', marginBottom: 6 }}>What to check next</Title>
                 <ul style={{ margin: 0, paddingLeft: 18, color: '#8b949e' }}>
-                  {(aiSummary?.recommendations || []).slice(0, 3).map((r: string, idx: number) => (
+                  {(liveAi?.next_steps || []).slice(0, 3).map((r: string, idx: number) => (
                     <li key={idx}>{r}</li>
                   ))}
                 </ul>
               </div>
+              <div style={{ marginTop: 8 }}>
+                <Tag color="blue">Confidence: {liveAi?.confidence || 'Low'}</Tag>
+              </div>
+              <div style={{ marginTop: 12 }}>
+                <Button icon={<ReloadOutlined />} size="small" onClick={runDeepAnalysis} loading={deepLoading}>
+                  Run Deep Analysis
+                </Button>
+              </div>
+              {deepError && <Text style={{ color: '#faad14', display: 'block', marginTop: 8 }}>{deepError}</Text>}
+              {deepAi?.summary && (
+                <div style={{ marginTop: 10 }}>
+                  <Title level={5} style={{ color: '#f0f6fc', marginBottom: 6 }}>Deep Analysis</Title>
+                  <Text style={{ color: '#8b949e' }}>{deepAi.summary}</Text>
+                  {deepAi?.recommendations && (
+                    <ul style={{ margin: 0, paddingLeft: 18, color: '#8b949e', marginTop: 6 }}>
+                      {deepAi.recommendations.slice(0, 3).map((r: string, idx: number) => (
+                        <li key={idx}>{r}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="glass-panel" style={{ padding: '20px', borderRadius: '16px' }}>

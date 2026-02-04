@@ -1,0 +1,14 @@
+[Unit]
+Description=CyberGuard Agent
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cyberguard
+EnvironmentFile=/opt/cyberguard/.env
+ExecStart=/opt/cyberguard/venv/bin/python agent/tracker.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

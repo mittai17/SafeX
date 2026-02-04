@@ -14,7 +14,7 @@ import {
     EditOutlined
 } from '@ant-design/icons';
 import { useParams, useRouter } from 'next/navigation';
-import { apiFetch, getToken } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 
 const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
@@ -68,9 +68,6 @@ export default function CaseDetail() {
             return;
         }
 
-        const token = getToken();
-        if (!token) return;
-
         try {
             // Fetch Case
             const res = await apiFetch(`/api/v1/cases/${id}`, { auth: true });
@@ -116,8 +113,6 @@ export default function CaseDetail() {
             });
             return;
         }
-        const token = getToken();
-        if (!token) return;
         setAiLoading(true);
         setAiError(null);
         try {
@@ -143,7 +138,6 @@ export default function CaseDetail() {
             return;
         }
 
-        const token = getToken();
         try {
             const res = await apiFetch(`/api/v1/cases/${id}`, {
                 method: 'PATCH',
@@ -169,7 +163,6 @@ export default function CaseDetail() {
             return;
         }
 
-        const token = getToken();
         try {
             const res = await apiFetch(`/api/v1/cases/${id}`, {
                 method: 'PATCH',

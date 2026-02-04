@@ -6,7 +6,7 @@ import MainLayout from '@/components/layout/MainLayout';
 import { Table, Tag, Typography, Space, Button } from 'antd';
 import { DesktopOutlined } from '@ant-design/icons';
 import { useRouter } from 'next/navigation';
-import { apiFetch, getToken } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 
 const { Title } = Typography;
 
@@ -28,18 +28,10 @@ export default function AssetsPage() {
                     return;
                 }
 
-                const token = getToken();
-                if (!token) {
-                    router.push('/login');
-                    setLoading(false);
-                    return;
-                }
                 const res = await apiFetch('/api/v1/assets/', { auth: true });
                 if (res.ok) {
                     const json = await res.json();
                     setAssets(json);
-                } else if (res.status === 401) {
-                    router.push('/login');
                 }
             } catch (e) {
                 console.error(e);

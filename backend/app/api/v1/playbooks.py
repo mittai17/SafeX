@@ -9,7 +9,7 @@ import hashlib
 from pydantic import BaseModel
 
 from backend.app.core.db import get_session
-from backend.app.models.schema import Playbook, PlaybookRun, Asset, Alert, Evidence, User
+from backend.app.models.schema import Playbook, PlaybookRun, Asset, Alert, Evidence, AssetCommand, User
 from backend.app.api.deps import get_current_user
 
 router = APIRouter()
@@ -88,6 +88,15 @@ async def _quarantine_asset(asset: Asset, session: AsyncSession, actor: User):
     )
     session.add(evidence)
 
+async def _enqueue_command(asset: Asset, session: AsyncSession, command: str) -> None:
+    cmd = AssetCommand(
+        asset_id=asset.id,
+        command=command,
+        status="pending",
+        created_at=datetime.utcnow()
+    )
+    session.add(cmd)
+
 @router.get("")
 async def list_playbooks(
     session: AsyncSession = Depends(get_session),
@@ -116,6 +125,7 @@ async def create_playbook(
 ):
     steps = payload.steps or [
         {"action": "collect_evidence", "description": "Collect latest forensics snapshot"},
+        {"action": "collect_processes", "description": "Acquire active process list"},
         {"action": "quarantine", "description": "Isolate the target host"},
         {"action": "notify", "description": "Notify the incident commander"}
     ]
@@ -164,7 +174,25 @@ async def run_playbook(
         action = (step.get("action") or "note").lower()
         status = "completed"
         detail = step.get("description") or action
-        if action == "quarantine" and payload.target_asset_id:
+        if action in ["collect_evidence", "collect_snapshot", "collect_network"] and payload.target_asset_id:
+            asset = await session.get(Asset, payload.target_asset_id)
+            if asset and asset.tenant_id == current_user.tenant_id:
+                await _enqueue_command(asset, session, "acquire_snapshot")
+                status = "queued"
+                detail = "Snapshot command queued"
+            else:
+                status = "skipped"
+                detail = "Target asset not found"
+        elif action in ["collect_processes", "collect_process_list"] and payload.target_asset_id:
+            asset = await session.get(Asset, payload.target_asset_id)
+            if asset and asset.tenant_id == current_user.tenant_id:
+                await _enqueue_command(asset, session, "acquire_process")
+                status = "queued"
+                detail = "Process acquisition command queued"
+            else:
+                status = "skipped"
+                detail = "Target asset not found"
+        elif action == "quarantine" and payload.target_asset_id:
             asset = await session.get(Asset, payload.target_asset_id)
             if asset and asset.tenant_id == current_user.tenant_id:
                 await _quarantine_asset(asset, session, current_user)
