@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Layout, Menu, Input, Avatar, Badge, Typography, Space, Button } from 'antd';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Layout, Menu, Input, Avatar, Badge, Typography, Space } from 'antd';
 import {
     DesktopOutlined,
     PieChartOutlined,
@@ -14,6 +14,7 @@ import {
     HddOutlined,
     SettingOutlined
 } from '@ant-design/icons';
+import { getToken } from '@/lib/api';
 
 const { Header, Content, Footer, Sider } = Layout;
 const { Title } = Typography;
@@ -47,6 +48,7 @@ const items: MenuItem[] = [
         getItem('Cases', '4-1', undefined),
         getItem('Evidence', '4-2', undefined),
         getItem('Acquisition', '4-3', undefined),
+        getItem('Tool Suite', '4-4', undefined),
     ]),
     getItem('Servers', '5', <HddOutlined />),
     getItem('SIEM Logs', '6', <FileSearchOutlined />),
@@ -55,17 +57,64 @@ const items: MenuItem[] = [
 
 ];
 
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 
 const MainLayout = ({ children }: { children: React.ReactNode }) => {
     const [collapsed, setCollapsed] = useState(false);
+    const [openKeys, setOpenKeys] = useState<string[]>([]);
     const router = useRouter();
+    const pathname = usePathname();
+
+    const selectedKey = useMemo(() => {
+        if (pathname.startsWith('/assets')) return '2';
+        if (pathname.startsWith('/network')) return '3';
+        if (pathname.startsWith('/servers')) return '5';
+        if (pathname.startsWith('/cases')) return '4-1';
+        if (pathname.startsWith('/forensics')) return '4-2';
+        if (pathname.startsWith('/tools')) return '4-4';
+        if (pathname.startsWith('/siem')) return '6';
+        if (pathname.startsWith('/admin')) return '10';
+        if (pathname.startsWith('/settings')) return '9';
+        return '1';
+    }, [pathname]);
+
+    useEffect(() => {
+        if (selectedKey.startsWith('4-')) {
+            setOpenKeys(['4']);
+        } else {
+            setOpenKeys([]);
+        }
+    }, [selectedKey]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const demo = localStorage.getItem('demoMode') === 'true';
+        if (!demo && !getToken()) {
+            router.push('/login');
+        }
+    }, [router]);
+
+    const pageTitle = useMemo(() => {
+        if (pathname.startsWith('/assets')) return 'Asset Inventory';
+        if (pathname.startsWith('/network')) return 'Network Overview';
+        if (pathname.startsWith('/servers')) return 'Server Fleet';
+        if (pathname.startsWith('/cases')) return 'Case Management';
+        if (pathname.startsWith('/forensics')) return 'Forensics Lab';
+        if (pathname.startsWith('/tools')) return 'Advanced Tools';
+        if (pathname.startsWith('/siem')) return 'SIEM & Alerting';
+        if (pathname.startsWith('/admin')) return 'Administration';
+        if (pathname.startsWith('/settings')) return 'Settings';
+        return 'Executive Dashboard';
+    }, [pathname]);
 
     const handleMenuClick = (e: { key: string }) => {
         if (e.key === '1') router.push('/');
         if (e.key === '2') router.push('/assets');
+        if (e.key === '3') router.push('/network');
         if (e.key === '4-1') router.push('/cases');
         if (e.key === '4' || e.key === '4-2' || e.key === '4-3') router.push('/forensics');
+        if (e.key === '4-4') router.push('/tools');
+        if (e.key === '5') router.push('/servers');
         if (e.key === '6') router.push('/siem');
         if (e.key === '9') router.push('/settings');
         if (e.key === '10') router.push('/admin');
@@ -111,7 +160,9 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
                 </div>
                 <Menu
                     theme="dark"
-                    defaultSelectedKeys={['1']}
+                    selectedKeys={[selectedKey]}
+                    openKeys={collapsed ? [] : openKeys}
+                    onOpenChange={(keys) => setOpenKeys(keys as string[])}
                     mode="inline"
                     items={items}
                     onClick={handleMenuClick}
@@ -121,7 +172,7 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
             <Layout style={{ background: 'transparent' }}>
                 <Header className="glass-header" style={{ padding: '0 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 64 }}>
                     <Space size="middle">
-                        <Title level={4} style={{ margin: 0, color: '#f0f6fc', fontWeight: 600 }}>Overview</Title>
+                        <Title level={4} style={{ margin: 0, color: '#f0f6fc', fontWeight: 600 }}>{pageTitle}</Title>
                     </Space>
 
                     <Space size="large">

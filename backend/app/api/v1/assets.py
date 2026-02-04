@@ -3,10 +3,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from backend.app.core.db import get_session
-from backend.app.models.schema import Asset, Metric, AssetCommand, Tenant, Alert, Vulnerability
+from backend.app.api.deps import get_current_user, verify_agent_token
+from backend.app.models.schema import Asset, Metric, AssetCommand, Tenant, Alert, Vulnerability, Evidence
 from backend.app.models.payloads import AgentIngest, CommandRequest
 from datetime import datetime
 import json
+import hashlib
 from pydantic import BaseModel
 from typing import List
 
@@ -24,7 +26,8 @@ router = APIRouter()
 @router.post("/vulnerability")
 async def report_vulnerability(
     report: VulnerabilityReport,
-    session: AsyncSession = Depends(get_session)
+    session: AsyncSession = Depends(get_session),
+    _token_guard: None = Depends(verify_agent_token)
 ):
     # Find Asset
     result = await session.execute(select(Asset).where(Asset.hostname == report.hostname))
@@ -32,11 +35,11 @@ async def report_vulnerability(
     if not asset:
         return {"status": "error", "message": "Asset not found"}
         
+    # Clear old vulnerabilities for this asset (Full scan replacement)
+    from sqlalchemy import delete
+    await session.execute(delete(Vulnerability).where(Vulnerability.asset_id == asset.id))
+    
     for v in report.vulnerabilities:
-        # Check if already exists to avoid duplicates per scan?
-        # For MVP, just add. Or assume scan is fresh.
-        # Ideally we deduplicate.
-        
         vuln = Vulnerability(
             asset_id=asset.id,
             package_name=v.package,
@@ -50,7 +53,11 @@ async def report_vulnerability(
     return {"status": "ok", "count": len(report.vulnerabilities)}
 
 @router.post("/ingest")
-async def ingest_data(data: AgentIngest, session: AsyncSession = Depends(get_session)):
+async def ingest_data(
+    data: AgentIngest,
+    session: AsyncSession = Depends(get_session),
+    _token_guard: None = Depends(verify_agent_token)
+):
     # 1. Find or create tenant (Default for now)
     result = await session.execute(select(Tenant).where(Tenant.name == "Default Corp"))
     tenant = result.scalars().first()
@@ -85,15 +92,20 @@ async def ingest_data(data: AgentIngest, session: AsyncSession = Depends(get_ses
         session.add(asset) 
     
     # 3. Store Metrics
+    # 3. Store Metrics
     metric = Metric(
         asset_id=asset.id,
         cpu_percent=data.cpu_percent,
         memory_percent=data.memory_percent,
-        disk_percent=data.disk_percent
+        disk_percent=data.disk_percent,
+        network_sent_kbps=data.network_sent_kbps,
+        network_recv_kbps=data.network_recv_kbps
     )
     session.add(metric)
 
     # 3.5 Check for Alerts
+    net_total = (data.network_sent_kbps or 0) + (data.network_recv_kbps or 0)
+
     if data.cpu_percent > 80.0:
         alert = Alert(
             tenant_id=tenant.id,
@@ -104,12 +116,32 @@ async def ingest_data(data: AgentIngest, session: AsyncSession = Depends(get_ses
         )
         session.add(alert)
 
+    if data.memory_percent > 85.0:
+        alert = Alert(
+            tenant_id=tenant.id,
+            severity="High" if data.memory_percent > 95 else "Medium",
+            rule_name="High Memory Utilization",
+            description=f"Memory usage is at {data.memory_percent}% on {data.hostname}",
+            resolved=False
+        )
+        session.add(alert)
+
     if data.disk_percent > 90.0:
         alert = Alert(
             tenant_id=tenant.id,
             severity="Medium",
             rule_name="High Disk Usage",
             description=f"Disk usage is at {data.disk_percent}% on {data.hostname}",
+            resolved=False
+        )
+        session.add(alert)
+
+    if net_total > 5000:
+        alert = Alert(
+            tenant_id=tenant.id,
+            severity="Medium",
+            rule_name="High Network Throughput",
+            description=f"Network throughput spike at {net_total:.1f} KB/s on {data.hostname}",
             resolved=False
         )
         session.add(alert)
@@ -132,7 +164,6 @@ async def ingest_data(data: AgentIngest, session: AsyncSession = Depends(get_ses
     return {"status": "received", "commands": command_strings}
 
 from backend.app.models.schema import User
-from backend.app.api.deps import get_current_user
 
 @router.get("/")
 async def list_assets(
@@ -162,7 +193,7 @@ async def send_command(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
-    if current_user.role == "Viewer":
+    if (current_user.role or "").lower() == "viewer":
          raise HTTPException(status_code=403, detail="Not authorized")
 
     asset = await session.get(Asset, asset_id)
@@ -173,6 +204,66 @@ async def send_command(
     session.add(cmd)
     await session.commit()
     return {"status": "queued", "command_id": str(cmd.id)}
+
+@router.post("/{asset_id}/quarantine")
+async def quarantine_asset(
+    asset_id: str,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    if (current_user.role or "").lower() == "viewer":
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    asset = await session.get(Asset, asset_id)
+    if not asset or asset.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=404, detail="Asset not found")
+
+    asset.status = "Quarantined"
+    asset.last_heartbeat = datetime.utcnow()
+    session.add(asset)
+
+    alert = Alert(
+        tenant_id=asset.tenant_id,
+        severity="High",
+        rule_name="Host Quarantined",
+        description=f"Asset {asset.hostname} has been quarantined by {current_user.email}",
+        resolved=False
+    )
+    session.add(alert)
+
+    content = {
+        "action": "quarantine",
+        "by": current_user.email,
+        "timestamp": datetime.utcnow().isoformat(),
+        "reason": "Manual isolation requested from console"
+    }
+    content_str = json.dumps(content)
+    sha256_hash = hashlib.sha256(content_str.encode()).hexdigest()
+    chain_log = [
+        {
+            "action": "QUARANTINE_REQUESTED",
+            "by": current_user.email,
+            "timestamp": datetime.utcnow().isoformat(),
+            "hash": sha256_hash,
+            "source": "Web Console"
+        }
+    ]
+
+    evidence = Evidence(
+        asset_id=asset.id,
+        file_name=f"quarantine_{datetime.utcnow().timestamp()}.json",
+        file_hash_sha256=sha256_hash,
+        s3_key=f"evidence/{asset.hostname}/quarantine_action.json",
+        size_bytes=len(content_str),
+        content=content_str,
+        chain_of_custody_log=json.dumps(chain_log),
+        evidence_type="quarantine_action",
+        hostname=asset.hostname
+    )
+    session.add(evidence)
+
+    await session.commit()
+    return {"status": "quarantined", "asset_id": asset.id}
 
 @router.get("/{asset_id}/vulnerabilities")
 async def get_asset_vulnerabilities(
@@ -187,4 +278,3 @@ async def get_asset_vulnerabilities(
 
     result = await session.execute(select(Vulnerability).where(Vulnerability.asset_id == asset_id))
     return result.scalars().all()
-

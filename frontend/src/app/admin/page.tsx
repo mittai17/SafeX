@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { Table, Tag, Button, Modal, Space, Typography, Select, Form, message, Tabs, Input } from 'antd';
 import { PlusOutlined, UserAddOutlined, ApartmentOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { apiFetch, getToken } from '@/lib/api';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -30,11 +31,9 @@ export default function AdminPage() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         try {
-            const res = await fetch('http://localhost:8000/api/v1/admin/tenants', {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
+            const res = await apiFetch('/api/v1/admin/tenants', { auth: true });
             if (res.ok) {
                 setTenants(await res.json());
             } else {
@@ -57,11 +56,9 @@ export default function AdminPage() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         try {
-            const res = await fetch('http://localhost:8000/api/v1/admin/users', {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
+            const res = await apiFetch('/api/v1/admin/users', { auth: true });
             if (res.ok) {
                 setUsers(await res.json());
             }
@@ -84,15 +81,12 @@ export default function AdminPage() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         try {
-            const res = await fetch('http://localhost:8000/api/v1/admin/tenants', {
+            const res = await apiFetch('/api/v1/admin/tenants', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify(values)
+                auth: true,
+                json: values
             });
             if (res.ok) {
                 messageApi.success('Tenant created successfully');
@@ -116,15 +110,12 @@ export default function AdminPage() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         try {
-            const res = await fetch('http://localhost:8000/api/v1/admin/users', {
+            const res = await apiFetch('/api/v1/admin/users', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify(values)
+                auth: true,
+                json: values
             });
             if (res.ok) {
                 messageApi.success('User created successfully');
@@ -150,7 +141,11 @@ export default function AdminPage() {
     const userColumns = [
         { title: 'Full Name', dataIndex: 'full_name', key: 'full_name' },
         { title: 'Email', dataIndex: 'email', key: 'email' },
-        { title: 'Role', dataIndex: 'role', key: 'role', render: (r: string) => <Tag color={r === 'admin' ? 'red' : r === 'analyst' ? 'blue' : 'default'}>{r.toUpperCase()}</Tag> },
+        { title: 'Role', dataIndex: 'role', key: 'role', render: (r: string) => {
+            const role = (r || '').toLowerCase();
+            const color = role === 'admin' ? 'red' : role === 'analyst' ? 'blue' : 'default';
+            return <Tag color={color}>{(role || 'viewer').toUpperCase()}</Tag>;
+        }},
         {
             title: 'Tenant', dataIndex: 'tenant_id', key: 'tenant_id', render: (tid: string) => {
                 const t = tenants.find(x => x.id === tid);

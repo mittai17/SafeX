@@ -10,6 +10,8 @@ class AgentIngest(BaseModel):
     cpu_percent: float
     memory_percent: float
     disk_percent: float
+    network_sent_kbps: float = 0.0
+    network_recv_kbps: float = 0.0
     timestamp: Optional[str] = None
 
 class CommandRequest(BaseModel):
@@ -37,3 +39,17 @@ class EvidenceUpload(BaseModel):
     type: str
     content: Any # JSON or base64
     timestamp: Optional[str] = None
+
+class UserCreate(BaseModel):
+    email: str
+    password: str
+    role: str = "Viewer"
+    full_name: Optional[str] = None
+    tenant_id: str
+
+class UserRead(BaseModel):
+    id: str
+    email: str
+    role: str
+    tenant_id: str
+    full_name: Optional[str] = None

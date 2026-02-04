@@ -171,6 +171,8 @@ async def seed():
                 cpu_percent=random.randint(10, 60),
                 memory_percent=random.randint(20, 80),
                 disk_percent=45,
+                network_sent_kbps=random.uniform(5, 120),
+                network_recv_kbps=random.uniform(5, 120),
                 timestamp=datetime.utcnow() - timedelta(minutes=i*5)
             )
             session.add(m)

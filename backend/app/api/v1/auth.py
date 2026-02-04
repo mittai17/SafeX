@@ -9,6 +9,7 @@ from passlib.context import CryptContext
 from backend.app.core.db import get_session
 from backend.app.core.config import settings
 from backend.app.models.schema import User, Tenant
+from backend.app.api.deps import get_current_user as get_current_user_dep
 
 router = APIRouter()
 
@@ -87,21 +88,25 @@ async def register(request: UserCreate, session: AsyncSession = Depends(get_sess
         await session.refresh(tenant)
     
     # Create user
+    role_input = (request.role or "Viewer").strip().lower()
+    role_map = {"admin": "Admin", "analyst": "Analyst", "viewer": "Viewer"}
+    role = role_map.get(role_input, "Viewer")
     user = User(
         tenant_id=tenant.id,
         email=request.email,
         hashed_password=get_password_hash(request.password),
-        role=request.role
+        role=role
     )
     session.add(user)
     await session.commit()
     return {"status": "created", "email": request.email}
 
 @router.get("/me")
-async def get_current_user():
-    # MVP: Return mock user
+async def get_me(current_user: User = Depends(get_current_user_dep)):
     return {
-        "email": "admin@cyberguard.local",
-        "role": "Admin",
-        "tenant": "Default Corp"
+        "id": current_user.id,
+        "email": current_user.email,
+        "role": current_user.role,
+        "tenant_id": current_user.tenant_id,
+        "full_name": current_user.full_name
     }

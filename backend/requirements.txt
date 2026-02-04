@@ -4,8 +4,10 @@ uvicorn
 sqlmodel
 sqlalchemy
 aiosqlite
+asyncpg
 python-jose[cryptography]
 passlib[bcrypt]
 python-multipart
 pydantic-settings
 requests
+alembic

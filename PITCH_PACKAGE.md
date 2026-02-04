@@ -86,6 +86,10 @@ graph TD
 **Q: "What happens if a hacker acts as a tenant admin?"**
 > **A:** *"We follow a 'Zero Trust' model. Even Admins generate Audit Logs. Every action—deleting evidence, downloading files—is recorded in a write-only ledger that cannot be purged easily."*
 
+
+**Q: "How does this compare to scanners like Nessus or Qualys?"**
+> **A:** *"We focus on **context**. We don't just dump a PDF report of 1,000 bugs. We tie the vulnerability (e.g., Log4j) to the active incident and the forensic evidence, giving the analyst the full story in one view."*
+
 **Q: "Is this just a hackathon project?"**
 > **A:** *"The code is production-ready. We have Docker containers, Tenant Isolation, and a working SaaS billing architecture. We are ready for our first pilot customer."*
 
@@ -97,9 +101,12 @@ graph TD
 *   "Good afternoon. Security is useless if you can't prove what happened. Today, we present **CyberGuard SaaS**—the first platform that bridges the gap between **Real-time Alerting** and **Forensic Credibility**."
 *   *(Log in as `admin@cyberguard.local`)* "I am logging into the secure Admin Console."
 
-**(0:45 - 2:00) The Incident**
-*   *(Navigate to SIEM)* "Here we see our Real-time Command Center. We have an alert: 'Suspicious RDP Activity'. In a typical SOC, this is just a log. In CyberGuard, it's the start of an investigation."
-*   *(Click 'Add to Case')* "Complete context, promoted instantly."
+
+**(0:45 - 2:00) The Incident & Vulnerability Scan**
+*   *(Navigate to SIEM)* "Here we see our Real-time Command Center. We have an alert: 'Suspicious RDP Activity'."
+*   *(Point to Risk Score)* "Notice the 'Risk Score' is 95/100. Why? Our agent just detected a **Critical Vulnerability** on this Asset."
+*   *(Click 'Vulns' / Expand Details)* "CyberGuard isn't just listening for attacks; it's proactively identifying weak points. Here we see **Apache Log4j** detected in the classpath. This context is crucial."
+*   *(Click 'Add to Case')* "Complete context—Alert + Vulnerability—promoted instantly."
 
 **(2:00 - 3:30) The Forensic Deep Dive**
 *   *(Navigate to Forensics)* "We deploy agents that capture volatile evidence. Here is a RAM dump from the infected machine."

@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { Layout, Card, Input, Button, Form, Typography, Space, Divider, message } from 'antd';
 import { LockOutlined, UserOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useRouter } from 'next/navigation';
+import { apiFetch } from '@/lib/api';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -23,10 +24,9 @@ export default function LoginPage() {
             // Let's check auth.py: class LoginRequest(BaseModel): email: str, password: str
             // So JSON is correct.
 
-            const res = await fetch('http://localhost:8000/api/v1/auth/login', {
+            const res = await apiFetch('/api/v1/auth/login', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: values.email, password: values.password })
+                json: { email: values.email, password: values.password }
             });
 
             if (res.ok) {

@@ -50,9 +50,11 @@ class User(SQLModel, table=True):
     id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     tenant_id: str = Field(foreign_key="tenant.id")
     email: str = Field(index=True, unique=True)
+    full_name: Optional[str] = None
     hashed_password: str
     role: str = "Viewer"
     auth_provider_id: Optional[str] = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)
     
     tenant: Tenant = Relationship(back_populates="users")
     cases: List["Case"] = Relationship(back_populates="assignee")
@@ -137,6 +139,8 @@ class Metric(SQLModel, table=True):
     cpu_percent: float
     memory_percent: float
     disk_percent: float
+    network_sent_kbps: float = 0.0
+    network_recv_kbps: float = 0.0
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 class AssetCommand(SQLModel, table=True):
@@ -156,4 +160,70 @@ class CaseActivityLog(SQLModel, table=True):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
     
     case: Case = Relationship(back_populates="activity_logs")
+
+# Advanced Tools (Threat Hunting, Detections, Playbooks)
+
+class Hunt(SQLModel, table=True):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    tenant_id: str = Field(foreign_key="tenant.id")
+    name: str
+    description: Optional[str] = None
+    query: str
+    mitre_tags: Optional[str] = None  # JSON list
+    enabled: bool = True
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+class HuntRun(SQLModel, table=True):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    tenant_id: str = Field(foreign_key="tenant.id")
+    hunt_id: str = Field(foreign_key="hunt.id")
+    status: str = "completed"
+    matches: int = 0
+    output_json: Optional[str] = None
+    triggered_by: Optional[str] = None
+    started_at: datetime = Field(default_factory=datetime.utcnow)
+    finished_at: Optional[datetime] = None
+
+class DetectionRule(SQLModel, table=True):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    tenant_id: str = Field(foreign_key="tenant.id")
+    name: str
+    description: Optional[str] = None
+    severity: str = "Medium"
+    query: str
+    mitre_tags: Optional[str] = None  # JSON list
+    enabled: bool = True
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+class DetectionMatch(SQLModel, table=True):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    tenant_id: str = Field(foreign_key="tenant.id")
+    rule_id: str = Field(foreign_key="detectionrule.id")
+    asset_id: Optional[str] = Field(default=None, foreign_key="asset.id")
+    evidence_id: Optional[str] = Field(default=None, foreign_key="evidence.id")
+    matched_at: datetime = Field(default_factory=datetime.utcnow)
+    details: Optional[str] = None  # JSON payload
+
+class Playbook(SQLModel, table=True):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    tenant_id: str = Field(foreign_key="tenant.id")
+    name: str
+    description: Optional[str] = None
+    steps_json: Optional[str] = None  # JSON list of steps
+    enabled: bool = True
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+class PlaybookRun(SQLModel, table=True):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    tenant_id: str = Field(foreign_key="tenant.id")
+    playbook_id: str = Field(foreign_key="playbook.id")
+    status: str = "completed"
+    target_asset_id: Optional[str] = Field(default=None, foreign_key="asset.id")
+    output_json: Optional[str] = None
+    triggered_by: Optional[str] = None
+    started_at: datetime = Field(default_factory=datetime.utcnow)
+    finished_at: Optional[datetime] = None
     user: Optional[User] = Relationship(back_populates="activity_logs")

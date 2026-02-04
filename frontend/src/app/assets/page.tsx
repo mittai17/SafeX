@@ -5,20 +5,41 @@ import React, { useEffect, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { Table, Tag, Typography, Space, Button } from 'antd';
 import { DesktopOutlined } from '@ant-design/icons';
+import { useRouter } from 'next/navigation';
+import { apiFetch, getToken } from '@/lib/api';
 
 const { Title } = Typography;
 
 export default function AssetsPage() {
     const [assets, setAssets] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const router = useRouter();
 
     useEffect(() => {
         const fetchAssets = async () => {
             try {
-                const res = await fetch('http://localhost:8000/api/v1/assets/');
+                const demo = localStorage.getItem('demoMode') === 'true';
+                if (demo) {
+                    setAssets([
+                        { id: '1', hostname: 'workstation-01', ip_address: '192.168.1.101', os_info: { name: 'Linux', release: '6.6' }, status: 'Online', last_heartbeat: new Date().toISOString() },
+                        { id: '2', hostname: 'server-db', ip_address: '192.168.1.10', os_info: { name: 'Linux', release: '6.1' }, status: 'Online', last_heartbeat: new Date().toISOString() }
+                    ]);
+                    setLoading(false);
+                    return;
+                }
+
+                const token = getToken();
+                if (!token) {
+                    router.push('/login');
+                    setLoading(false);
+                    return;
+                }
+                const res = await apiFetch('/api/v1/assets/', { auth: true });
                 if (res.ok) {
                     const json = await res.json();
                     setAssets(json);
+                } else if (res.status === 401) {
+                    router.push('/login');
                 }
             } catch (e) {
                 console.error(e);

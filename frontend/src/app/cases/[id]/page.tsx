@@ -14,6 +14,7 @@ import {
     EditOutlined
 } from '@ant-design/icons';
 import { useParams, useRouter } from 'next/navigation';
+import { apiFetch, getToken } from '@/lib/api';
 
 const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
@@ -26,6 +27,9 @@ export default function CaseDetail() {
     const [alerts, setAlerts] = useState<any[]>([]);
     const [evidence, setEvidence] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [aiReport, setAiReport] = useState<any>(null);
+    const [aiLoading, setAiLoading] = useState(false);
+    const [aiError, setAiError] = useState<string | null>(null);
     const [isEditModalVisible, setIsEditModalVisible] = useState(false);
     const [form] = Form.useForm();
 
@@ -64,32 +68,24 @@ export default function CaseDetail() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         if (!token) return;
 
         try {
             // Fetch Case
-            const res = await fetch(`http://localhost:8000/api/v1/cases/${id}`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
+            const res = await apiFetch(`/api/v1/cases/${id}`, { auth: true });
             if (res.ok) setCaseData(await res.json());
 
             // Fetch Timeline
-            const timeRes = await fetch(`http://localhost:8000/api/v1/cases/${id}/timeline`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
+            const timeRes = await apiFetch(`/api/v1/cases/${id}/timeline`, { auth: true });
             if (timeRes.ok) setTimeline(await timeRes.json());
 
             // Fetch Alerts
-            const alertRes = await fetch(`http://localhost:8000/api/v1/cases/${id}/alerts`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
+            const alertRes = await apiFetch(`/api/v1/cases/${id}/alerts`, { auth: true });
             if (alertRes.ok) setAlerts(await alertRes.json());
 
             // Fetch Evidence
-            const evRes = await fetch(`http://localhost:8000/api/v1/cases/${id}/evidence`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
+            const evRes = await apiFetch(`/api/v1/cases/${id}/evidence`, { auth: true });
             if (evRes.ok) setEvidence(await evRes.json());
 
         } catch (e) {
@@ -100,8 +96,45 @@ export default function CaseDetail() {
     };
 
     useEffect(() => {
-        if (id) fetchData();
+        if (id) {
+            fetchData();
+            fetchAiReport();
+        }
     }, [id]);
+
+    const fetchAiReport = async () => {
+        const demo = localStorage.getItem('demoMode') === 'true';
+        if (demo) {
+            setAiReport({
+                summary: 'Indicators suggest credential abuse followed by lateral movement attempts.',
+                root_cause: 'Likely brute force against exposed RDP services.',
+                recommendations: [
+                    'Reset impacted credentials and enable MFA.',
+                    'Disable or restrict RDP access.',
+                    'Hunt for lateral movement artifacts.'
+                ]
+            });
+            return;
+        }
+        const token = getToken();
+        if (!token) return;
+        setAiLoading(true);
+        setAiError(null);
+        try {
+            const res = await apiFetch(`/api/v1/cases/${id}/ai-report`, { auth: true });
+            if (res.ok) {
+                const json = await res.json();
+                setAiReport(json);
+                if (json.error) setAiError(json.error);
+            } else {
+                setAiError('AI report unavailable');
+            }
+        } catch (e) {
+            setAiError('AI report error');
+        } finally {
+            setAiLoading(false);
+        }
+    };
 
     const closeCase = async () => {
         if (localStorage.getItem('demoMode') === 'true') {
@@ -110,15 +143,12 @@ export default function CaseDetail() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         try {
-            const res = await fetch(`http://localhost:8000/api/v1/cases/${id}`, {
+            const res = await apiFetch(`/api/v1/cases/${id}`, {
                 method: 'PATCH',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify({ status: 'Closed' })
+                auth: true,
+                json: { status: 'Closed' }
             });
             if (res.ok) {
                 message.success('Case closed');
@@ -139,15 +169,12 @@ export default function CaseDetail() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         try {
-            const res = await fetch(`http://localhost:8000/api/v1/cases/${id}`, {
+            const res = await apiFetch(`/api/v1/cases/${id}`, {
                 method: 'PATCH',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify(values)
+                auth: true,
+                json: values
             });
             if (res.ok) {
                 message.success('Case updated successfully');
@@ -280,6 +307,39 @@ export default function CaseDetail() {
                                         )}
                                     />
                                 )
+                            },
+                            {
+                                key: '4',
+                                label: 'AI Report',
+                                children: (
+                                    <div>
+                                        <Title level={4} style={{ color: '#f0f6fc' }}>AI Case Summary</Title>
+                                        {aiError && <Text style={{ color: '#faad14' }}>{aiError}</Text>}
+                                        <Paragraph style={{ color: '#8b949e' }}>
+                                            {aiReport?.summary || (aiLoading ? 'Generating report...' : 'No AI report yet.')}
+                                        </Paragraph>
+                                        <Divider style={{ borderColor: '#30363d' }} />
+                                        <Title level={5} style={{ color: '#f0f6fc' }}>Root Cause</Title>
+                                        <Paragraph style={{ color: '#8b949e' }}>
+                                            {aiReport?.root_cause || 'Root cause not available.'}
+                                        </Paragraph>
+                                        <Divider style={{ borderColor: '#30363d' }} />
+                                        <Title level={5} style={{ color: '#f0f6fc' }}>Recommendations</Title>
+                                        <List
+                                            dataSource={aiReport?.recommendations || []}
+                                            locale={{ emptyText: 'No recommendations.' }}
+                                            renderItem={(item, idx) => (
+                                                <List.Item>
+                                                    <Tag color="blue">R{idx + 1}</Tag>
+                                                    <Text style={{ color: '#f0f6fc' }}>{item}</Text>
+                                                </List.Item>
+                                            )}
+                                        />
+                                        <Button type="primary" onClick={fetchAiReport} loading={aiLoading}>
+                                            Generate AI Report
+                                        </Button>
+                                    </div>
+                                )
                             }
                         ]} />
                     </Card>
@@ -303,7 +363,7 @@ export default function CaseDetail() {
                         <Divider style={{ borderColor: '#30363d' }} />
                         <Title level={5} style={{ color: '#f0f6fc' }}>Quick Actions</Title>
                         <Space direction="vertical" style={{ width: '100%' }}>
-                            <Button block>Generate Report</Button>
+                            <Button block onClick={fetchAiReport} loading={aiLoading}>Generate AI Report</Button>
                             <Button block>Export Evidence</Button>
                         </Space>
                     </Card>

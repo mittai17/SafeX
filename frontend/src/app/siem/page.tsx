@@ -5,6 +5,8 @@ import React, { useEffect, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { Table, Tag, Typography, Button, Space, Modal, Select, message, Form } from 'antd';
 import { SafetyCertificateOutlined, ReloadOutlined, PlusCircleOutlined } from '@ant-design/icons';
+import { useRouter } from 'next/navigation';
+import { apiFetch, getToken } from '@/lib/api';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -18,6 +20,7 @@ export default function SiemPage() {
     const [caseLoading, setCaseLoading] = useState(false);
     const [form] = Form.useForm();
     const [messageApi, contextHolder] = message.useMessage();
+    const router = useRouter();
 
     const fetchAlerts = async () => {
         setLoading(true);
@@ -32,11 +35,19 @@ export default function SiemPage() {
             return;
         }
 
+        const token = getToken();
+        if (!token) {
+            router.push('/login');
+            setLoading(false);
+            return;
+        }
         try {
-            const res = await fetch('http://localhost:8000/api/v1/siem/alerts');
+            const res = await apiFetch('/api/v1/siem/alerts', { auth: true });
             if (res.ok) {
                 const json = await res.json();
                 setAlerts(json);
+            } else if (res.status === 401) {
+                router.push('/login');
             }
         } catch (e) {
             console.error("Failed to fetch alerts", e);
@@ -57,11 +68,9 @@ export default function SiemPage() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         try {
-            const res = await fetch('http://localhost:8000/api/v1/cases', {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
+            const res = await apiFetch('/api/v1/cases', { auth: true });
             if (res.ok) {
                 setCases(await res.json());
             }
@@ -91,11 +100,11 @@ export default function SiemPage() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         try {
-            const res = await fetch(`http://localhost:8000/api/v1/cases/${values.case_id}/alerts/${selectedAlert.id}`, {
+            const res = await apiFetch(`/api/v1/cases/${values.case_id}/alerts/${selectedAlert.id}`, {
                 method: 'POST',
-                headers: { 'Authorization': `Bearer ${token}` }
+                auth: true
             });
 
             if (res.ok) {

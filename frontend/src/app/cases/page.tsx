@@ -6,6 +6,7 @@ import MainLayout from '@/components/layout/MainLayout';
 import { Table, Button, Modal, Form, Input, Tag, message, Typography, Select } from 'antd';
 import { PlusOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import { useRouter } from 'next/navigation';
+import { apiFetch, getToken } from '@/lib/api';
 
 const { Title } = Typography;
 const { Option } = Select;
@@ -30,16 +31,14 @@ export default function CasesPage() {
             return;
         }
 
-        const token = localStorage.getItem('token');
+        const token = getToken();
         if (!token) {
             router.push('/login');
             return;
         }
 
         try {
-            const res = await fetch('http://localhost:8000/api/v1/cases', {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
+            const res = await apiFetch('/api/v1/cases', { auth: true });
             if (res.ok) {
                 setCases(await res.json());
             } else if (res.status === 401) {
@@ -57,15 +56,12 @@ export default function CasesPage() {
     }, []);
 
     const handleCreate = async (values: any) => {
-        const token = localStorage.getItem('token');
+        const token = getToken();
         try {
-            const res = await fetch('http://localhost:8000/api/v1/cases', {
+            const res = await apiFetch('/api/v1/cases', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify(values)
+                auth: true,
+                json: values
             });
 
             if (res.ok) {

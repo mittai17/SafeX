@@ -2,6 +2,13 @@
 #!/bin/bash
 echo "🚀 Starting CyberGuard SaaS Platform..."
 
+# Load environment if present
+if [ -f ".env" ]; then
+    set -a
+    source .env
+    set +a
+fi
+
 # Check Python Venv
 if [ ! -d "backend/venv" ]; then
     echo "Creating Python virtual environment..."

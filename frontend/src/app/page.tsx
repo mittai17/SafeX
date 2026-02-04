@@ -1,19 +1,21 @@
 
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import HistoryChart from '@/components/dashboard/HistoryChart';
 import StatusDonut from '@/components/dashboard/StatusDonut';
 import RecentAlarmsList from '@/components/dashboard/RecentAlarmsList';
 import EvidenceList from '@/components/dashboard/EvidenceList';
 import RiskyAssetsTable from '@/components/dashboard/RiskyAssetsTable';
+import ReactECharts from 'echarts-for-react';
+import { apiFetch } from '@/lib/api';
 import { Typography, Row, Col, Statistic, Tag, Button, Space, message, Layout } from 'antd';
 import {
   DesktopOutlined,
   CloudServerOutlined,
   ThunderboltOutlined,
-  SafetyCertificateOutlined,
+  WarningOutlined,
   ReloadOutlined
 } from '@ant-design/icons';
 
@@ -29,6 +31,11 @@ export default function DashboardPage() {
   const [data, setData] = useState<any>(null);
   const [evidence, setEvidence] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
+  const [aiSummary, setAiSummary] = useState<any>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [heatmap, setHeatmap] = useState<any>(null);
+  const [timeline, setTimeline] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isDemo, setIsDemo] = useState(false);
   const [messageApi, contextHolder] = message.useMessage();
@@ -39,23 +46,49 @@ export default function DashboardPage() {
 
   const fetchRealData = async () => {
     try {
-      const res = await fetch('http://localhost:8000/api/dashboard');
+      const res = await apiFetch('/api/dashboard', { auth: true });
+      let dashboardJson: any = null;
       if (res.ok) {
-        const json = await res.json();
-        setData(json);
+        dashboardJson = await res.json();
+        setData(dashboardJson);
       }
 
-      const evRes = await fetch('http://localhost:8000/api/v1/forensics/evidence');
+      const evRes = await apiFetch('/api/v1/forensics/evidence', { auth: true });
       if (evRes.ok) {
         setEvidence(await evRes.json());
       }
 
-      const alertRes = await fetch('http://localhost:8000/api/v1/siem/alerts');
+      const alertRes = await apiFetch('/api/v1/siem/alerts', { auth: true });
       if (alertRes.ok) {
         setAlerts(await alertRes.json());
       }
+
+      const heatRes = await apiFetch('/api/v1/siem/heatmap?days=7', { auth: true });
+      if (heatRes.ok) {
+        setHeatmap(await heatRes.json());
+      }
+
+      setAiLoading(true);
+      setAiError(null);
+      const aiRes = await apiFetch('/api/v1/ai/dashboard', { auth: true });
+      if (aiRes.ok) {
+        setAiSummary(await aiRes.json());
+      } else {
+        setAiError('AI summary unavailable');
+      }
+      setAiLoading(false);
+
+      const primaryHost = dashboardJson?.devices?.[0]?.hostname;
+      if (primaryHost) {
+        const tRes = await apiFetch(`/api/v1/forensics/timeline?hostname=${primaryHost}`, { auth: true });
+        if (tRes.ok) {
+          setTimeline(await tRes.json());
+        }
+      }
     } catch (error) {
       console.error("Failed to fetch dashboard data", error);
+      setAiError('AI summary unavailable');
+      setAiLoading(false);
     }
   };
 
@@ -63,19 +96,64 @@ export default function DashboardPage() {
     // Safe check for localStorage
     const demo = typeof window !== 'undefined' && localStorage.getItem('demoMode') === 'true';
     if (demo) {
+      const demoDevices = Array(24).fill(0).map((_, i) => {
+          const hostname = i === 0 ? 'Production-Server-01' : `Workstation-${i.toString().padStart(2, '0')}`;
+          const history = Array(20).fill(0).map((__, idx) => ({
+            time: new Date(Date.now() - (20 - idx) * 60 * 1000).toISOString(),
+            cpu: Math.random() * 80,
+            mem: Math.random() * 80,
+            net_sent: Math.random() * 500,
+            net_recv: Math.random() * 800
+          }));
+
+          const hasVulns = i % 5 === 0;
+          const vulns = hasVulns ? [
+            { package_name: 'openssh-server', severity: 'High', description: 'Weak key exchange algorithms' },
+            { package_name: 'sudo', severity: 'Medium', description: 'Heap buffer overflow potential' }
+          ] : [];
+
+          return {
+            hostname,
+            ip: `192.168.1.${100 + i}`,
+            status: Math.random() > 0.05 ? 'Online' : 'Offline',
+            cpu_percent: Math.random() * 100,
+            memory_percent: Math.random() * 100,
+            disk_percent: Math.random() * 100,
+            network_sent_kbps: Math.random() * 500,
+            network_recv_kbps: Math.random() * 800,
+            history,
+            vuln_count: vulns.length,
+            vulnerabilities: vulns,
+            timestamp: new Date().toISOString()
+          };
+        });
+
+      const openVulns = demoDevices.reduce((sum, d) => sum + (d.vuln_count || 0), 0);
+      const criticalAssets = demoDevices.filter(d =>
+        (d.vuln_count || 0) > 0 || d.cpu_percent > 85 || d.memory_percent > 85 || d.disk_percent > 90
+      ).length;
+
       setData({
-        summary: { total: 24, online: 22, offline: 2 },
-        devices: Array(24).fill(0).map((_, i) => ({
-          hostname: `workstation-${i}`,
-          ip: `192.168.1.${100 + i}`,
-          status: Math.random() > 0.05 ? 'Online' : 'Offline',
-          cpu_percent: Math.random() * 100,
-          memory_percent: Math.random() * 100,
-          disk_percent: Math.random() * 100,
-          history: Array(20).fill(0).map(() => Math.random() * 80),
-          timestamp: new Date().toISOString()
-        }))
+        summary: { total: 24, online: 22, offline: 2, open_vulns: openVulns, critical_assets: criticalAssets, avg_risk: 0 },
+        devices: demoDevices
       });
+      setAiSummary({
+        summary: 'Multiple endpoints show elevated risk with network spikes and authentication anomalies.',
+        recommendations: [
+          'Isolate top risk hosts and investigate authentication failures.',
+          'Patch high severity vulnerabilities and enforce MFA.',
+          'Review outbound traffic for potential exfiltration.'
+        ]
+      });
+      setHeatmap({
+        days: Array(7).fill(0).map((_, i) => new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10)),
+        severities: ['Critical', 'High', 'Medium', 'Low'],
+        data: Array(7).fill(0).flatMap((_, d) => [0, 1, 2, 3].map(s => [d, s, Math.floor(Math.random() * 6)]))
+      });
+      setTimeline([
+        { timestamp: new Date().toISOString(), title: 'Brute force detected', mitre: { technique_id: 'T1110' } },
+        { timestamp: new Date().toISOString(), title: 'Suspicious PowerShell', mitre: { technique_id: 'T1059' } }
+      ]);
       setAlerts([
         { id: '1', rule_name: 'Unauthorized Access', severity: 'Critical', description: 'Failed login attempts from external IP', created_at: new Date().toISOString() },
         { id: '2', rule_name: 'Malware Detected', severity: 'High', description: 'Signature match for Ransomware.A', created_at: new Date(Date.now() - 3600000).toISOString() },
@@ -106,7 +184,52 @@ export default function DashboardPage() {
   const devices = data?.devices || [];
   const primaryDevice = devices[0];
   const history = primaryDevice?.history || [];
-  const summary = data?.summary || { total: 0, online: 0, offline: 0 };
+  const summary = data?.summary || { total: 0, online: 0, offline: 0, open_vulns: 0, critical_assets: 0, avg_risk: 0 };
+
+  const heatmapOption = useMemo(() => {
+    if (!heatmap) return null;
+    return {
+      tooltip: {
+        position: 'top'
+      },
+      grid: {
+        height: '60%',
+        top: '10%'
+      },
+      xAxis: {
+        type: 'category',
+        data: heatmap.days,
+        axisLabel: { color: '#8b949e' }
+      },
+      yAxis: {
+        type: 'category',
+        data: heatmap.severities,
+        axisLabel: { color: '#8b949e' }
+      },
+      visualMap: {
+        min: 0,
+        max: 10,
+        calculable: true,
+        orient: 'horizontal',
+        left: 'center',
+        bottom: '5%',
+        textStyle: { color: '#8b949e' }
+      },
+      series: [
+        {
+          type: 'heatmap',
+          data: heatmap.data,
+          label: { show: false },
+          emphasis: {
+            itemStyle: {
+              shadowBlur: 10,
+              shadowColor: 'rgba(0, 0, 0, 0.5)'
+            }
+          }
+        }
+      ]
+    };
+  }, [heatmap]);
 
   const severityData = [
     { name: 'Critical', value: alerts.filter((a: any) => a.severity === 'Critical').length, itemStyle: { color: '#f5222d' } },
@@ -120,10 +243,15 @@ export default function DashboardPage() {
       {contextHolder}
       <Row justify="space-between" align="middle" style={{ marginBottom: 24 }}>
         <Col>
-          <Title level={2} style={{ margin: 0, color: '#f0f6fc', fontWeight: 300 }}>
-            Security Dashboard
-            {isDemo && <Tag color="purple" style={{ marginLeft: 10 }}>DEMO MODE</Tag>}
-          </Title>
+          <div>
+            <Title level={2} style={{ margin: 0, color: '#f0f6fc', fontWeight: 300 }}>
+              Security Dashboard
+              {isDemo && <Tag color="purple" style={{ marginLeft: 10 }}>DEMO MODE</Tag>}
+            </Title>
+            <Text style={{ color: '#8b949e', fontSize: 12 }}>
+              Avg Risk: {summary.avg_risk || 0}/100
+            </Text>
+          </div>
         </Col>
         <Col>
           <Button icon={<ReloadOutlined />} onClick={fetchData}>Refresh</Button>
@@ -137,7 +265,7 @@ export default function DashboardPage() {
             <Col xs={12} sm={6}>
               <div className="glass-panel" style={{ padding: '20px', borderRadius: '12px', textAlign: 'center' }}>
                 <DesktopOutlined style={{ fontSize: 28, color: '#58a6ff', marginBottom: 8 }} />
-                <Statistic title={<span style={{ color: '#8b949e' }}>Total Agents</span>} value={summary.total} valueStyle={{ color: '#f0f6fc', fontSize: 28 }} />
+                <Statistic title={<span style={{ color: '#8b949e' }}>Total Assets</span>} value={summary.total} valueStyle={{ color: '#f0f6fc', fontSize: 28 }} />
               </div>
             </Col>
             <Col xs={12} sm={6}>
@@ -148,14 +276,14 @@ export default function DashboardPage() {
             </Col>
             <Col xs={12} sm={6}>
               <div className="glass-panel" style={{ padding: '20px', borderRadius: '12px', textAlign: 'center' }}>
-                <ThunderboltOutlined style={{ fontSize: 28, color: '#faad14', marginBottom: 8 }} />
-                <Statistic title={<span style={{ color: '#8b949e' }}>Alerts</span>} value={alerts.length} valueStyle={{ color: '#faad14', fontSize: 28 }} />
+                <WarningOutlined style={{ fontSize: 28, color: '#faad14', marginBottom: 8 }} />
+                <Statistic title={<span style={{ color: '#8b949e' }}>Open Vulns</span>} value={summary.open_vulns || 0} valueStyle={{ color: '#faad14', fontSize: 28 }} />
               </div>
             </Col>
             <Col xs={12} sm={6}>
               <div className="glass-panel" style={{ padding: '20px', borderRadius: '12px', textAlign: 'center' }}>
-                <SafetyCertificateOutlined style={{ fontSize: 28, color: '#a371f7', marginBottom: 8 }} />
-                <Statistic title={<span style={{ color: '#8b949e' }}>Evidence</span>} value={evidence.length} valueStyle={{ color: '#a371f7', fontSize: 28 }} />
+                <ThunderboltOutlined style={{ fontSize: 28, color: '#f5222d', marginBottom: 8 }} />
+                <Statistic title={<span style={{ color: '#8b949e' }}>Critical Assets</span>} value={summary.critical_assets || 0} valueStyle={{ color: '#f5222d', fontSize: 28 }} />
               </div>
             </Col>
           </Row>
@@ -164,7 +292,7 @@ export default function DashboardPage() {
         {/* Chart & Risky Assets */}
         <Col xs={24} lg={16}>
           <div className="glass-panel" style={{ padding: '24px', borderRadius: '16px', marginBottom: 24 }}>
-            <Title level={4} style={{ color: '#f0f6fc', marginBottom: 16 }}>System Load (Average)</Title>
+            <Title level={4} style={{ color: '#f0f6fc', marginBottom: 16 }}>System Performance & Network</Title>
             <HistoryChart data={history} />
           </div>
 
@@ -172,11 +300,36 @@ export default function DashboardPage() {
             <Title level={4} style={{ color: '#f0f6fc', marginBottom: 16 }}>Top Risky Assets</Title>
             <RiskyAssetsTable data={devices} />
           </div>
+
+          <div className="glass-panel" style={{ padding: '24px', borderRadius: '16px', marginTop: 24 }}>
+            <Title level={4} style={{ color: '#f0f6fc', marginBottom: 16 }}>Threat Heatmap (Last 7 Days)</Title>
+            {heatmapOption ? (
+              <ReactECharts option={heatmapOption} style={{ height: 280, width: '100%' }} />
+            ) : (
+              <Text style={{ color: '#8b949e' }}>No heatmap data available.</Text>
+            )}
+          </div>
         </Col>
 
         {/* Right Column: Alerts, Severity, Health */}
         <Col xs={24} lg={8}>
           <Space direction="vertical" style={{ width: '100%' }} size={24}>
+            <div className="glass-panel" style={{ padding: '20px', borderRadius: '16px' }}>
+              <h3 style={{ color: '#f0f6fc', marginBottom: 8 }}>AI Executive Summary</h3>
+              {aiError && <Text style={{ color: '#faad14' }}>{aiError}</Text>}
+              <Text style={{ color: '#8b949e', display: 'block', marginTop: 8 }}>
+                {aiSummary?.summary || (aiLoading ? 'Generating summary...' : 'AI summary not available.')}
+              </Text>
+              <div style={{ marginTop: 12 }}>
+                <Title level={5} style={{ color: '#f0f6fc', marginBottom: 6 }}>Recommendations</Title>
+                <ul style={{ margin: 0, paddingLeft: 18, color: '#8b949e' }}>
+                  {(aiSummary?.recommendations || []).slice(0, 3).map((r: string, idx: number) => (
+                    <li key={idx}>{r}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
             <div className="glass-panel" style={{ padding: '20px', borderRadius: '16px' }}>
               <h3 style={{ color: '#f0f6fc', marginBottom: 16 }}>Alert Severity</h3>
               <StatusDonut title="Severity" data={severityData} total={alerts.length} />
@@ -197,6 +350,23 @@ export default function DashboardPage() {
             <div className="glass-panel" style={{ padding: '20px', borderRadius: '16px' }}>
               <h3 style={{ color: '#f0f6fc', marginBottom: 16 }}>Recent Alerts</h3>
               <RecentAlarmsList data={alerts.length > 0 ? alerts : mockRecentAlarms} />
+            </div>
+
+            <div className="glass-panel" style={{ padding: '20px', borderRadius: '16px' }}>
+              <h3 style={{ color: '#f0f6fc', marginBottom: 16 }}>MITRE Timeline</h3>
+              <div style={{ maxHeight: 220, overflow: 'auto' }}>
+                {timeline.length > 0 ? timeline.map((t: any, idx: number) => (
+                  <div key={idx} style={{ marginBottom: 10 }}>
+                    <Text style={{ color: '#8b949e', fontSize: 12 }}>{new Date(t.timestamp).toLocaleString()}</Text>
+                    <div style={{ color: '#f0f6fc', fontSize: 13 }}>{t.title}</div>
+                    {t.mitre?.technique_id && (
+                      <Tag color="purple" style={{ marginTop: 4 }}>{t.mitre.technique_id}</Tag>
+                    )}
+                  </div>
+                )) : (
+                  <Text style={{ color: '#8b949e' }}>No MITRE events yet.</Text>
+                )}
+              </div>
             </div>
           </Space>
         </Col>
