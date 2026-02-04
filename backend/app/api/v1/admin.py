@@ -1,0 +1,104 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from typing import List
+import uuid
+from passlib.context import CryptContext
+
+from backend.app.core.db import get_session
+from backend.app.models.schema import Tenant, User
+from backend.app.models.payloads import UserCreate
+from backend.app.api.deps import get_current_user
+
+router = APIRouter()
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+class TenantCreate(SQLModel):
+    name: str
+
+class TenantRead(SQLModel):
+    id: str
+    name: str
+    created_at: datetime
+
+from sqlmodel import SQLModel
+from datetime import datetime
+
+# Re-define properly
+class TenantCreate(SQLModel):
+    name: str
+
+@router.post("/tenants", response_model=Tenant)
+async def create_tenant(
+    tenant_in: TenantCreate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != "admin": # Enforce Admin Role
+        raise HTTPException(status_code=403, detail="Only admins can create tenants")
+        
+    tenant = Tenant(
+        id=str(uuid.uuid4()),
+        name=tenant_in.name,
+        created_at=datetime.utcnow()
+    )
+    session.add(tenant)
+    await session.commit()
+    await session.refresh(tenant)
+    return tenant
+
+@router.get("/tenants", response_model=List[Tenant])
+async def list_tenants(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only admins can view tenants")
+    
+    result = await session.execute(select(Tenant))
+    return result.scalars().all()
+
+@router.post("/users", response_model=User)
+async def create_user_admin(
+    user_in: UserCreate,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only admins can create users")
+        
+    # Check if user exists
+    result = await session.execute(select(User).where(User.email == user_in.email))
+    if result.scalars().first():
+        raise HTTPException(status_code=400, detail="Email already registered")
+        
+    # Check if tenant exists
+    tenant = await session.get(Tenant, user_in.tenant_id)
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+        
+    hashed_password = pwd_context.hash(user_in.password)
+    new_user = User(
+        id=str(uuid.uuid4()),
+        email=user_in.email,
+        full_name=user_in.full_name,
+        hashed_password=hashed_password,
+        role=user_in.role,
+        tenant_id=user_in.tenant_id,
+        created_at=datetime.utcnow()
+    )
+    session.add(new_user)
+    await session.commit()
+    await session.refresh(new_user)
+    return new_user
+
+@router.get("/users", response_model=List[User])
+async def list_users(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    if current_user.role != "admin":
+         raise HTTPException(status_code=403, detail="Only admins can list users")
+    
+    result = await session.execute(select(User))
+    return result.scalars().all()

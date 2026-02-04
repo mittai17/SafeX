@@ -1,0 +1,11 @@
+
+fastapi
+uvicorn
+sqlmodel
+sqlalchemy
+aiosqlite
+python-jose[cryptography]
+passlib[bcrypt]
+python-multipart
+pydantic-settings
+requests

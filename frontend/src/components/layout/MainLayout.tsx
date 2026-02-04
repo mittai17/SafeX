@@ -1,0 +1,160 @@
+'use client';
+
+import React, { useState } from 'react';
+import { Layout, Menu, Input, Avatar, Badge, Typography, Space, Button } from 'antd';
+import {
+    DesktopOutlined,
+    PieChartOutlined,
+    FileSearchOutlined,
+    TeamOutlined,
+    UserOutlined,
+    BellOutlined,
+    SearchOutlined,
+    GlobalOutlined,
+    HddOutlined,
+    SettingOutlined
+} from '@ant-design/icons';
+
+const { Header, Content, Footer, Sider } = Layout;
+const { Title } = Typography;
+
+type MenuItem = {
+    key: string;
+    icon: React.ReactNode;
+    label: string;
+    children?: MenuItem[];
+};
+
+function getItem(
+    label: string,
+    key: string,
+    icon?: React.ReactNode,
+    children?: MenuItem[],
+): MenuItem {
+    return {
+        key,
+        icon,
+        children,
+        label,
+    } as MenuItem;
+}
+
+const items: MenuItem[] = [
+    getItem('Dashboard', '1', <PieChartOutlined />),
+    getItem('Inventory', '2', <DesktopOutlined />),
+    getItem('Network', '3', <GlobalOutlined />),
+    getItem('Forensics', '4', <FileSearchOutlined />, [
+        getItem('Cases', '4-1', undefined),
+        getItem('Evidence', '4-2', undefined),
+        getItem('Acquisition', '4-3', undefined),
+    ]),
+    getItem('Servers', '5', <HddOutlined />),
+    getItem('SIEM Logs', '6', <FileSearchOutlined />),
+    getItem('Admin', '10', <TeamOutlined />),
+    getItem('Settings', '9', <SettingOutlined />),
+
+];
+
+import { useRouter } from 'next/navigation';
+
+const MainLayout = ({ children }: { children: React.ReactNode }) => {
+    const [collapsed, setCollapsed] = useState(false);
+    const router = useRouter();
+
+    const handleMenuClick = (e: { key: string }) => {
+        if (e.key === '1') router.push('/');
+        if (e.key === '2') router.push('/assets');
+        if (e.key === '4-1') router.push('/cases');
+        if (e.key === '4' || e.key === '4-2' || e.key === '4-3') router.push('/forensics');
+        if (e.key === '6') router.push('/siem');
+        if (e.key === '9') router.push('/settings');
+        if (e.key === '10') router.push('/admin');
+    };
+
+    return (
+        <Layout style={{ minHeight: '100vh', background: 'transparent' }}>
+            <Sider
+                collapsible
+                collapsed={collapsed}
+                onCollapse={(value) => setCollapsed(value)}
+                width={240}
+                className="glass-sider"
+                trigger={null}
+            >
+                <div style={{
+                    padding: '20px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderBottom: '1px solid var(--glass-border)',
+                    marginBottom: '10px'
+                }}>
+                    <div style={{
+                        width: '32px',
+                        height: '32px',
+                        background: 'linear-gradient(135deg, #58a6ff 0%, #1f6feb 100%)',
+                        borderRadius: '8px',
+                        marginRight: collapsed ? 0 : '12px',
+                        boxShadow: '0 0 15px rgba(88, 166, 255, 0.4)'
+                    }} />
+                    {!collapsed && (
+                        <span style={{
+                            color: '#f0f6fc',
+                            fontWeight: 700,
+                            fontSize: '18px',
+                            letterSpacing: '-0.03em',
+                            textShadow: '0 0 20px rgba(88,166,255,0.3)'
+                        }}>
+                            CyberGuard
+                        </span>
+                    )}
+                </div>
+                <Menu
+                    theme="dark"
+                    defaultSelectedKeys={['1']}
+                    mode="inline"
+                    items={items}
+                    onClick={handleMenuClick}
+                    style={{ background: 'transparent', borderRight: 0 }}
+                />
+            </Sider>
+            <Layout style={{ background: 'transparent' }}>
+                <Header className="glass-header" style={{ padding: '0 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 64 }}>
+                    <Space size="middle">
+                        <Title level={4} style={{ margin: 0, color: '#f0f6fc', fontWeight: 600 }}>Overview</Title>
+                    </Space>
+
+                    <Space size="large">
+                        <Input
+                            placeholder="Search assets, IP, evidence..."
+                            prefix={<SearchOutlined style={{ color: '#8b949e' }} />}
+                            style={{
+                                width: 350,
+                                background: 'rgba(13, 17, 23, 0.5)',
+                                borderColor: '#30363d',
+                                color: 'white',
+                                borderRadius: '6px'
+                            }}
+                            variant="filled"
+                        />
+                        <Badge count={5} dot color="#f78166">
+                            <BellOutlined style={{ fontSize: '20px', color: '#8b949e', cursor: 'pointer' }} />
+                        </Badge>
+                        <Avatar
+                            style={{
+                                background: 'linear-gradient(135deg, #238636 0%, #3fb950 100%)',
+                                cursor: 'pointer'
+                            }}
+                            icon={<UserOutlined />}
+                        />
+                    </Space>
+                </Header>
+                <Content style={{ margin: '0', padding: '24px', overflowY: 'auto' }}>
+                    {children}
+                </Content>
+            </Layout>
+        </Layout>
+    );
+};
+
+export default MainLayout;
