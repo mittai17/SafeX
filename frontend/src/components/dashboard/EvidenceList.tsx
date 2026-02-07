@@ -12,6 +12,7 @@ const EvidenceList = ({ data }: { data: any[] }) => {
             <List
                 itemLayout="horizontal"
                 dataSource={data}
+                locale={{ emptyText: 'No evidence captured yet.' }}
                 renderItem={(item) => (
                     <List.Item
                         actions={[
@@ -22,14 +23,14 @@ const EvidenceList = ({ data }: { data: any[] }) => {
                             avatar={<FileTextOutlined style={{ fontSize: '20px', color: '#1890ff', marginTop: '8px' }} />}
                             title={
                                 <Space>
-                                    <span style={{ fontWeight: 600 }}>{item.type}</span>
-                                    <Tag color="blue">{item.hostname}</Tag>
+                                    <span style={{ fontWeight: 600 }}>{item.file_name || item.evidence_type || item.type}</span>
+                                    {item.hostname && <Tag color="blue">{item.hostname}</Tag>}
                                 </Space>
                             }
                             description={
                                 <Space direction="vertical" size={0}>
                                     <Text type="secondary" style={{ fontSize: '11px', opacity: 0.7 }}>
-                                        {new Date(item.timestamp).toLocaleTimeString()}
+                                        {item.uploaded_at || item.timestamp ? new Date(item.uploaded_at || item.timestamp).toLocaleTimeString() : 'N/A'}
                                     </Text>
                                     <Text type="secondary" style={{ fontSize: '12px' }}>
                                         ID: {item.id}

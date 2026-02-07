@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
-import { Table, Tag, Button, Modal, Space, Typography, Select, Form, message, Tabs, Input } from 'antd';
-import { PlusOutlined, UserAddOutlined, ApartmentOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { Table, Tag, Button, Modal, Space, Typography, Select, Form, message, Tabs, Input, Alert } from 'antd';
+import { PlusOutlined, UserAddOutlined, ApartmentOutlined, SafetyCertificateOutlined, DownloadOutlined } from '@ant-design/icons';
 import { apiFetch } from '@/lib/api';
+import { exportCsv } from '@/lib/exportCsv';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -12,73 +13,100 @@ const { Option } = Select;
 export default function AdminPage() {
     const [tenants, setTenants] = useState<any[]>([]);
     const [users, setUsers] = useState<any[]>([]);
+    const [auditLogs, setAuditLogs] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
+    const [auditLoading, setAuditLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [auditError, setAuditError] = useState<string | null>(null);
+    const [currentUser, setCurrentUser] = useState<any>(null);
+    const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+    const [tenantQuery, setTenantQuery] = useState('');
+    const [userQuery, setUserQuery] = useState('');
+    const [auditQuery, setAuditQuery] = useState('');
     const [isTenantModalOpen, setIsTenantModalOpen] = useState(false);
     const [isUserModalOpen, setIsUserModalOpen] = useState(false);
     const [formTenant] = Form.useForm();
     const [formUser] = Form.useForm();
     const [messageApi, contextHolder] = message.useMessage();
 
+    const fetchCurrentUser = async () => {
+        try {
+            const res = await apiFetch('/api/v1/auth/me', { auth: true });
+            if (res.ok) {
+                setCurrentUser(await res.json());
+            }
+        } catch (e) {
+            console.error(e);
+        }
+    };
+
     const fetchTenants = async () => {
         setLoading(true);
-        if (localStorage.getItem('demoMode') === 'true') {
-            setTenants([
-                { id: 't1', name: 'Acme Corp', created_at: new Date().toISOString() },
-                { id: 't2', name: 'Globex Inc', created_at: new Date().toISOString() },
-                { id: 't3', name: 'Soylent Corp', created_at: new Date().toISOString() },
-            ]);
-            setLoading(false);
-            return;
-        }
-
+        setError(null);
         try {
             const res = await apiFetch('/api/v1/admin/tenants', { auth: true });
             if (res.ok) {
                 setTenants(await res.json());
             } else {
-                if (res.status === 403) messageApi.error("Access Denied: Admin only");
+                if (res.status === 403) {
+                    setError('Access denied: Admin only');
+                } else {
+                    setError('Failed to load tenants');
+                }
             }
         } catch (e) {
             console.error(e);
+            setError('Failed to load tenants');
         } finally {
             setLoading(false);
+            setLastUpdated(new Date().toISOString());
         }
     };
 
     const fetchUsers = async () => {
-        if (localStorage.getItem('demoMode') === 'true') {
-            setUsers([
-                { id: 'u1', email: 'admin@cyberguard.local', role: 'admin', tenant_id: 't1', full_name: 'Admin User' },
-                { id: 'u2', email: 'analyst@acme.com', role: 'analyst', tenant_id: 't1', full_name: 'Alice Analyst' },
-                { id: 'u3', email: 'manager@globex.com', role: 'viewer', tenant_id: 't2', full_name: 'Bob Manager' },
-            ]);
-            return;
-        }
-
         try {
             const res = await apiFetch('/api/v1/admin/users', { auth: true });
             if (res.ok) {
                 setUsers(await res.json());
+            } else if (res.status === 403) {
+                setError('Access denied: Admin only');
             }
         } catch (e) {
             console.error(e);
+            setError('Failed to load users');
+        }
+    };
+
+    const fetchAuditLogs = async () => {
+        setAuditLoading(true);
+        setAuditError(null);
+        try {
+            const res = await apiFetch('/api/v1/audit/logs?limit=200', { auth: true });
+            if (res.ok) {
+                setAuditLogs(await res.json());
+            } else if (res.status === 403) {
+                setAuditError('Access denied: Admin only');
+            } else {
+                setAuditError('Failed to load audit logs');
+            }
+        } catch (e) {
+            console.error(e);
+            setAuditError('Failed to load audit logs');
+        } finally {
+            setAuditLoading(false);
         }
     };
 
     useEffect(() => {
+        fetchCurrentUser();
         fetchTenants();
         fetchUsers();
+        fetchAuditLogs();
     }, []);
 
-    const handleCreateTenant = async (values: any) => {
-        if (localStorage.getItem('demoMode') === 'true') {
-            messageApi.success('[DEMO] Tenant created');
-            setTenants([...tenants, { id: 'mock', name: values.name, created_at: new Date().toISOString() }]);
-            setIsTenantModalOpen(false);
-            formTenant.resetFields();
-            return;
-        }
+    const isAdmin = (currentUser?.role || '').toLowerCase() === 'admin';
 
+    const handleCreateTenant = async (values: any) => {
         try {
             const res = await apiFetch('/api/v1/admin/tenants', {
                 method: 'POST',
@@ -99,14 +127,6 @@ export default function AdminPage() {
     };
 
     const handleCreateUser = async (values: any) => {
-        if (localStorage.getItem('demoMode') === 'true') {
-            messageApi.success('[DEMO] User created');
-            setUsers([...users, { ...values, id: 'mock', created_at: new Date().toISOString() }]);
-            setIsUserModalOpen(false);
-            formUser.resetFields();
-            return;
-        }
-
         try {
             const res = await apiFetch('/api/v1/admin/users', {
                 method: 'POST',
@@ -150,6 +170,40 @@ export default function AdminPage() {
         }
     ];
 
+    const auditColumns = [
+        { title: 'Action', dataIndex: 'action', key: 'action' },
+        { title: 'Resource', dataIndex: 'resource_type', key: 'resource_type' },
+        { title: 'Resource ID', dataIndex: 'resource_id', key: 'resource_id' },
+        { title: 'Details', dataIndex: 'details', key: 'details' },
+        { title: 'User', dataIndex: 'user_id', key: 'user_id' },
+        {
+            title: 'Timestamp',
+            dataIndex: 'created_at',
+            key: 'created_at',
+            render: (t: string) => t ? new Date(t).toLocaleString() : 'N/A'
+        }
+    ];
+
+    const filteredTenants = useMemo(() => {
+        const q = tenantQuery.trim().toLowerCase();
+        if (!q) return tenants;
+        return tenants.filter((t) => `${t.name || ''} ${t.id || ''}`.toLowerCase().includes(q));
+    }, [tenants, tenantQuery]);
+
+    const filteredUsers = useMemo(() => {
+        const q = userQuery.trim().toLowerCase();
+        if (!q) return users;
+        return users.filter((u) => `${u.email || ''} ${u.full_name || ''} ${u.role || ''}`.toLowerCase().includes(q));
+    }, [users, userQuery]);
+
+    const filteredAudit = useMemo(() => {
+        const q = auditQuery.trim().toLowerCase();
+        if (!q) return auditLogs;
+        return auditLogs.filter((log) =>
+            `${log.action || ''} ${log.resource_type || ''} ${log.details || ''} ${log.resource_id || ''}`.toLowerCase().includes(q)
+        );
+    }, [auditLogs, auditQuery]);
+
     return (
         <MainLayout>
             {contextHolder}
@@ -163,8 +217,28 @@ export default function AdminPage() {
                         <Text style={{ color: '#8b949e', marginTop: 4, display: 'block' }}>
                             Manage Tenants, Users, and Roles.
                         </Text>
+                        <Text style={{ color: '#8b949e', marginTop: 4, display: 'block', fontSize: 12 }}>
+                            Last updated: {lastUpdated ? new Date(lastUpdated).toLocaleTimeString() : 'N/A'}
+                        </Text>
                     </div>
                 </div>
+
+                {!isAdmin && (
+                    <Alert
+                        type="warning"
+                        showIcon
+                        message="Limited access"
+                        description="You do not have admin privileges. Data may be hidden or actions disabled."
+                    />
+                )}
+                {error && (
+                    <Alert
+                        type="warning"
+                        showIcon
+                        message="Admin data unavailable"
+                        description={error}
+                    />
+                )}
 
                 <div className="glass-panel" style={{ padding: '24px', borderRadius: '12px', minHeight: '600px' }}>
                     <Tabs defaultActiveKey="1" items={[
@@ -173,10 +247,29 @@ export default function AdminPage() {
                             label: <span><ApartmentOutlined /> Tenants</span>,
                             children: (
                                 <>
-                                    <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
-                                        <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsTenantModalOpen(true)}>New Tenant</Button>
+                                    <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between' }}>
+                                        <Space>
+                                            <Input.Search
+                                                placeholder="Search tenants"
+                                                allowClear
+                                                value={tenantQuery}
+                                                onChange={(e) => setTenantQuery(e.target.value)}
+                                                style={{ width: 240 }}
+                                            />
+                                            <Button
+                                                icon={<DownloadOutlined />}
+                                                onClick={() => exportCsv('tenants', filteredTenants, [
+                                                    { key: 'id', label: 'id' },
+                                                    { key: 'name', label: 'name' },
+                                                    { key: 'created_at', label: 'created_at' }
+                                                ])}
+                                            >
+                                                Export CSV
+                                            </Button>
+                                        </Space>
+                                        <Button type="primary" icon={<PlusOutlined />} disabled={!isAdmin} onClick={() => setIsTenantModalOpen(true)}>New Tenant</Button>
                                     </div>
-                                    <Table dataSource={tenants} columns={tenantColumns} rowKey="id" loading={loading} />
+                                    <Table dataSource={filteredTenants} columns={tenantColumns} rowKey="id" loading={loading} locale={{ emptyText: loading ? 'Loading tenants...' : 'No tenants found.' }} />
                                 </>
                             )
                         },
@@ -185,10 +278,67 @@ export default function AdminPage() {
                             label: <span><UserAddOutlined /> Users</span>,
                             children: (
                                 <>
-                                    <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'flex-end' }}>
-                                        <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsUserModalOpen(true)}>New User</Button>
+                                    <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between' }}>
+                                        <Space>
+                                            <Input.Search
+                                                placeholder="Search users"
+                                                allowClear
+                                                value={userQuery}
+                                                onChange={(e) => setUserQuery(e.target.value)}
+                                                style={{ width: 240 }}
+                                            />
+                                            <Button
+                                                icon={<DownloadOutlined />}
+                                                onClick={() => exportCsv('users', filteredUsers, [
+                                                    { key: 'id', label: 'id' },
+                                                    { key: 'email', label: 'email' },
+                                                    { key: 'role', label: 'role' },
+                                                    { key: 'tenant_id', label: 'tenant_id' }
+                                                ])}
+                                            >
+                                                Export CSV
+                                            </Button>
+                                        </Space>
+                                        <Button type="primary" icon={<PlusOutlined />} disabled={!isAdmin} onClick={() => setIsUserModalOpen(true)}>New User</Button>
                                     </div>
-                                    <Table dataSource={users} columns={userColumns} rowKey="id" loading={loading} />
+                                    <Table dataSource={filteredUsers} columns={userColumns} rowKey="id" loading={loading} locale={{ emptyText: loading ? 'Loading users...' : 'No users found.' }} />
+                                </>
+                            )
+                        },
+                        {
+                            key: '3',
+                            label: <span><SafetyCertificateOutlined /> Audit Logs</span>,
+                            children: (
+                                <>
+                                    {auditError && (
+                                        <Alert type="warning" showIcon message="Audit logs unavailable" description={auditError} style={{ marginBottom: 12 }} />
+                                    )}
+                                    <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between' }}>
+                                        <Space>
+                                            <Input.Search
+                                                placeholder="Search audit logs"
+                                                allowClear
+                                                value={auditQuery}
+                                                onChange={(e) => setAuditQuery(e.target.value)}
+                                                style={{ width: 240 }}
+                                            />
+                                            <Button
+                                                icon={<DownloadOutlined />}
+                                                onClick={() => exportCsv('audit_logs', filteredAudit, [
+                                                    { key: 'action', label: 'action' },
+                                                    { key: 'resource_type', label: 'resource_type' },
+                                                    { key: 'resource_id', label: 'resource_id' },
+                                                    { key: 'details', label: 'details' },
+                                                    { key: 'user_id', label: 'user_id' },
+                                                    { key: 'created_at', label: 'created_at' }
+                                                ])}
+                                            >
+                                                Export CSV
+                                            </Button>
+                                        </Space>
+                                        <Button onClick={fetchAuditLogs}>Refresh</Button>
+                                    </div>
+                                    <Table dataSource={filteredAudit} columns={auditColumns} rowKey="id" loading={auditLoading} locale={{ emptyText: auditLoading ? 'Loading audit logs...' : 'No audit logs found.' }} />
                                 </>
                             )
                         }

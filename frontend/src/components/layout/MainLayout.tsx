@@ -12,7 +12,10 @@ import {
     SearchOutlined,
     GlobalOutlined,
     HddOutlined,
-    SettingOutlined
+    SettingOutlined,
+    SafetyCertificateOutlined,
+    FileTextOutlined,
+    AuditOutlined
 } from '@ant-design/icons';
 
 const { Header, Content, Footer, Sider } = Layout;
@@ -51,9 +54,11 @@ const items: MenuItem[] = [
     ]),
     getItem('Servers', '5', <HddOutlined />),
     getItem('SIEM Logs', '6', <FileSearchOutlined />),
+    getItem('Antivirus', '7', <SafetyCertificateOutlined />),
+    getItem('Reports', '8', <FileTextOutlined />),
+    getItem('Compliance', '11', <AuditOutlined />),
     getItem('Admin', '10', <TeamOutlined />),
     getItem('Settings', '9', <SettingOutlined />),
-
 ];
 
 import { useRouter, usePathname } from 'next/navigation';
@@ -72,6 +77,9 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
         if (pathname.startsWith('/forensics')) return '4-2';
         if (pathname.startsWith('/tools')) return '4-4';
         if (pathname.startsWith('/siem')) return '6';
+        if (pathname.startsWith('/antivirus')) return '7';
+        if (pathname.startsWith('/reports')) return '8';
+        if (pathname.startsWith('/compliance')) return '11';
         if (pathname.startsWith('/admin')) return '10';
         if (pathname.startsWith('/settings')) return '9';
         return '1';
@@ -93,6 +101,9 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
         if (pathname.startsWith('/forensics')) return 'Forensics Lab';
         if (pathname.startsWith('/tools')) return 'Advanced Tools';
         if (pathname.startsWith('/siem')) return 'SIEM & Alerting';
+        if (pathname.startsWith('/antivirus')) return 'Antivirus & Threat Intel';
+        if (pathname.startsWith('/reports')) return 'Reports';
+        if (pathname.startsWith('/compliance')) return 'Compliance';
         if (pathname.startsWith('/admin')) return 'Administration';
         if (pathname.startsWith('/settings')) return 'Settings';
         return 'Executive Dashboard';
@@ -107,6 +118,9 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
         if (e.key === '4-4') router.push('/tools');
         if (e.key === '5') router.push('/servers');
         if (e.key === '6') router.push('/siem');
+        if (e.key === '7') router.push('/antivirus');
+        if (e.key === '8') router.push('/reports');
+        if (e.key === '11') router.push('/compliance');
         if (e.key === '9') router.push('/settings');
         if (e.key === '10') router.push('/admin');
     };
@@ -132,25 +146,24 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
                     <div style={{
                         width: '32px',
                         height: '32px',
-                        background: 'linear-gradient(135deg, #58a6ff 0%, #1f6feb 100%)',
+                        background: 'linear-gradient(135deg, #0969da 0%, #218bff 100%)',
                         borderRadius: '8px',
                         marginRight: collapsed ? 0 : '12px',
-                        boxShadow: '0 0 15px rgba(88, 166, 255, 0.4)'
+                        boxShadow: '0 0 15px rgba(9, 105, 218, 0.4)'
                     }} />
                     {!collapsed && (
                         <span style={{
-                            color: '#f0f6fc',
+                            color: 'var(--color-text-primary, #1f2328)',
                             fontWeight: 700,
                             fontSize: '18px',
                             letterSpacing: '-0.03em',
-                            textShadow: '0 0 20px rgba(88,166,255,0.3)'
                         }}>
                             CyberGuard
                         </span>
                     )}
                 </div>
                 <Menu
-                    theme="dark"
+                    theme="light"
                     selectedKeys={[selectedKey]}
                     openKeys={collapsed ? [] : openKeys}
                     onOpenChange={(keys) => setOpenKeys(keys as string[])}
@@ -163,18 +176,17 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
             <Layout style={{ background: 'transparent' }}>
                 <Header className="glass-header" style={{ padding: '0 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 64 }}>
                     <Space size="middle">
-                        <Title level={4} style={{ margin: 0, color: '#f0f6fc', fontWeight: 600 }}>{pageTitle}</Title>
+                        <Title level={4} style={{ margin: 0, fontWeight: 600 }}>{pageTitle}</Title>
                     </Space>
 
                     <Space size="large">
                         <Input
                             placeholder="Search assets, IP, evidence..."
-                            prefix={<SearchOutlined style={{ color: '#8b949e' }} />}
+                            prefix={<SearchOutlined style={{ color: '#656d76' }} />}
                             style={{
                                 width: 350,
-                                background: 'rgba(13, 17, 23, 0.5)',
-                                borderColor: '#30363d',
-                                color: 'white',
+                                background: 'rgba(255, 255, 255, 0.7)',
+                                borderColor: '#d0d7de',
                                 borderRadius: '6px'
                             }}
                             variant="filled"

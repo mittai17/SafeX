@@ -32,42 +32,9 @@ export default function CaseDetail() {
     const [aiError, setAiError] = useState<string | null>(null);
     const [isEditModalVisible, setIsEditModalVisible] = useState(false);
     const [form] = Form.useForm();
+    const [currentUser, setCurrentUser] = useState<any>(null);
 
     const fetchData = async () => {
-        if (localStorage.getItem('demoMode') === 'true') {
-            setCaseData({
-                id,
-                title: 'Suspicious RDP Activity',
-                description: 'Repeated RDP login failures detected on Finance Server',
-                status: 'Open',
-                severity: 'High',
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-                assigned_to: 'Analyst'
-            });
-            setTimeline([
-                { action: 'CREATED', timestamp: new Date().toISOString(), details: 'Case created by Demo User' }
-            ]);
-            setAlerts([
-                { rule_name: 'Unauthorized Access', severity: 'Critical', created_at: new Date().toISOString() }
-            ]);
-            setEvidence([
-                {
-                    file_name: 'memory_dump.raw',
-                    file_hash_sha256: 'abc123mockhash',
-                    hostname: 'workstation-5',
-                    uploaded_at: new Date().toISOString(),
-                    evidence_type: 'memory',
-                    chain_of_custody_log: [
-                        { action: 'COLLECTED', by: 'Agent:workstation-5', timestamp: new Date().toISOString() },
-                        { action: 'UPLOADED', by: 'API', timestamp: new Date().toISOString() }
-                    ]
-                }
-            ]);
-            setLoading(false);
-            return;
-        }
-
         try {
             // Fetch Case
             const res = await apiFetch(`/api/v1/cases/${id}`, { auth: true });
@@ -97,22 +64,12 @@ export default function CaseDetail() {
             fetchData();
             fetchAiReport();
         }
+        apiFetch('/api/v1/auth/me', { auth: true }).then(async (res) => {
+            if (res.ok) setCurrentUser(await res.json());
+        }).catch(() => {});
     }, [id]);
 
     const fetchAiReport = async () => {
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            setAiReport({
-                summary: 'Indicators suggest credential abuse followed by lateral movement attempts.',
-                root_cause: 'Likely brute force against exposed RDP services.',
-                recommendations: [
-                    'Reset impacted credentials and enable MFA.',
-                    'Disable or restrict RDP access.',
-                    'Hunt for lateral movement artifacts.'
-                ]
-            });
-            return;
-        }
         setAiLoading(true);
         setAiError(null);
         try {
@@ -132,12 +89,11 @@ export default function CaseDetail() {
     };
 
     const closeCase = async () => {
-        if (localStorage.getItem('demoMode') === 'true') {
-            message.success('[DEMO] Case closed (Simulated)');
-            setCaseData({ ...caseData, status: 'Closed' });
+        const canWrite = (currentUser?.role || '').toLowerCase() !== 'viewer';
+        if (!canWrite) {
+            message.error('Not authorized to close cases');
             return;
         }
-
         try {
             const res = await apiFetch(`/api/v1/cases/${id}`, {
                 method: 'PATCH',
@@ -156,13 +112,11 @@ export default function CaseDetail() {
     };
 
     const handleUpdate = async (values: any) => {
-        if (localStorage.getItem('demoMode') === 'true') {
-            message.success('[DEMO] Case updated (Simulated)');
-            setCaseData({ ...caseData, ...values });
-            setIsEditModalVisible(false);
+        const canWrite = (currentUser?.role || '').toLowerCase() !== 'viewer';
+        if (!canWrite) {
+            message.error('Not authorized to update cases');
             return;
         }
-
         try {
             const res = await apiFetch(`/api/v1/cases/${id}`, {
                 method: 'PATCH',
@@ -193,6 +147,8 @@ export default function CaseDetail() {
 
     if (loading) return <MainLayout><div>Loading...</div></MainLayout>;
     if (!caseData) return <MainLayout><div>Case not found</div></MainLayout>;
+
+    const canWrite = (currentUser?.role || '').toLowerCase() !== 'viewer';
 
     const timelineItems = timeline.map(t => ({
         color: t.action === 'CREATED' ? 'green' : 'blue',
@@ -239,7 +195,7 @@ export default function CaseDetail() {
                 <div>
                     <Space align="center">
                         <Title level={2} style={{ margin: 0, color: '#f0f6fc' }}>{caseData.title}</Title>
-                        <Button type="text" icon={<EditOutlined style={{ color: '#58a6ff' }} />} onClick={openEditModal} />
+                        <Button type="text" icon={<EditOutlined style={{ color: '#58a6ff' }} />} onClick={openEditModal} disabled={!canWrite} />
                         <Tag color={caseData.status === 'Open' ? 'blue' : 'gray'}>{caseData.status}</Tag>
                         <Tag color={caseData.severity === 'Critical' ? 'red' : 'gold'}>{caseData.severity}</Tag>
                     </Space>
@@ -247,7 +203,7 @@ export default function CaseDetail() {
                     <Text type="secondary">Case ID: {caseData.id}</Text>
                 </div>
                 {caseData.status === 'Open' && (
-                    <Button type="primary" danger onClick={closeCase}>Close Case</Button>
+                    <Button type="primary" danger onClick={closeCase} disabled={!canWrite}>Close Case</Button>
                 )}
             </div>
 

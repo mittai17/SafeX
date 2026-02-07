@@ -18,13 +18,13 @@ fi
 
 # Start Backend
 echo "Starting Backend Server (Port 8000)..."
-backend/venv/bin/uvicorn backend.app.main:app --reload --port 8000 &
+backend/venv/bin/uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000 &
 BACKEND_PID=$!
 
 # Start Frontend
 echo "Starting Frontend Client (Port 3000)..."
 cd frontend
-npm run dev &
+npm run dev -- --hostname 127.0.0.1 --port 3000 &
 FRONTEND_PID=$!
 cd ..
 

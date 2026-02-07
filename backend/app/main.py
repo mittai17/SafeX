@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from backend.app.core.config import settings
 from backend.app.core.db import init_db, get_session
-from backend.app.api.v1 import assets, forensics, siem, auth, monitoring, cases, admin, tools, ai, hunts, detections, playbooks, network_intel
+from backend.app.api.v1 import assets, forensics, siem, auth, monitoring, cases, admin, tools, ai, hunts, detections, playbooks, network_intel, audit, reports, compliance, settings as settings_api
 from backend.app.models.schema import Asset, Metric, AssetCommand, Vulnerability, User
 from backend.app.models.payloads import AgentIngest, EvidenceUpload
 import backend.app.api.v1.assets as assets_api
@@ -72,6 +72,10 @@ app.include_router(hunts.router, prefix="/api/v1/hunts", tags=["hunts"])
 app.include_router(detections.router, prefix="/api/v1/detections", tags=["detections"])
 app.include_router(playbooks.router, prefix="/api/v1/playbooks", tags=["playbooks"])
 app.include_router(network_intel.router, prefix="/api/v1/network", tags=["network"])
+app.include_router(audit.router, prefix="/api/v1/audit", tags=["audit"])
+app.include_router(reports.router, prefix="/api/v1/reports", tags=["reports"])
+app.include_router(compliance.router, prefix="/api/v1/compliance", tags=["compliance"])
+app.include_router(settings_api.router, prefix="/api/v1/settings", tags=["settings"])
 
 # Legacy/Compatibility Endpoints
 

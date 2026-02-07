@@ -66,8 +66,6 @@ export default function ToolsPage() {
     const [playbookForm] = Form.useForm();
     const [playbookRunForm] = Form.useForm();
 
-    const isDemo = typeof window !== 'undefined' && localStorage.getItem('demoMode') === 'true';
-
     const fetchTools = async (refresh = false) => {
         setLoading(true);
         try {
@@ -86,16 +84,6 @@ export default function ToolsPage() {
     };
 
     const fetchHunts = async () => {
-        if (isDemo) {
-            setHunts([
-                { id: 'h1', name: 'Suspicious PowerShell', query: 'powershell -enc', mitre_tags: ['T1059'], enabled: true },
-                { id: 'h2', name: 'Credential Dump', query: 'lsass', mitre_tags: ['T1003'], enabled: true }
-            ]);
-            setHuntRuns([
-                { id: 'hr1', hunt_id: 'h1', status: 'completed', matches: 3, started_at: new Date().toISOString() }
-            ]);
-            return;
-        }
         try {
             const [res, runs] = await Promise.all([
                 apiFetch('/api/v1/hunts', { auth: true }),
@@ -109,17 +97,6 @@ export default function ToolsPage() {
     };
 
     const fetchDetections = async () => {
-        if (isDemo) {
-            setDetections([
-                { id: 'd1', name: 'RDP Brute Force', severity: 'High', query: 'Failed password', enabled: true, mitre_tags: ['T1110'] },
-                { id: 'd2', name: 'Suspicious DNS', severity: 'Medium', query: 'dns tunneling', enabled: true, mitre_tags: ['T1071'] }
-            ]);
-            setDetectionMatches([
-                { id: 'm1', rule_id: 'd1', matched_at: new Date().toISOString() },
-                { id: 'm2', rule_id: 'd1', matched_at: new Date().toISOString() }
-            ]);
-            return;
-        }
         try {
             const [res, matches] = await Promise.all([
                 apiFetch('/api/v1/detections/rules', { auth: true }),
@@ -133,16 +110,6 @@ export default function ToolsPage() {
     };
 
     const fetchPlaybooks = async () => {
-        if (isDemo) {
-            setPlaybooks([
-                { id: 'p1', name: 'Isolate Host', steps: [{ action: 'quarantine' }], enabled: true },
-                { id: 'p2', name: 'Collect Forensics', steps: [{ action: 'collect_evidence' }], enabled: true }
-            ]);
-            setPlaybookRuns([
-                { id: 'pr1', playbook_id: 'p1', status: 'completed', started_at: new Date().toISOString() }
-            ]);
-            return;
-        }
         try {
             const [res, runs] = await Promise.all([
                 apiFetch('/api/v1/playbooks', { auth: true }),
@@ -156,18 +123,6 @@ export default function ToolsPage() {
     };
 
     const fetchNetworkIntel = async () => {
-        if (isDemo) {
-            setNetworkIntel({
-                total_snapshots: 14,
-                total_connections: 221,
-                top_remote_ips: [{ ip: '44.212.120.10', count: 25 }, { ip: '13.251.4.112', count: 18 }],
-                top_remote_ports: [{ port: 443, count: 80 }, { port: 22, count: 20 }],
-                suspicious_ports: [{ port: 4444, count: 6 }],
-                beacons: [{ ip: '13.251.4.112', count: 7 }],
-                assets: [{ hostname: 'workstation-07', connections: 64 }]
-            });
-            return;
-        }
         try {
             const res = await apiFetch('/api/v1/network/intel', { auth: true });
             if (res.ok) setNetworkIntel(await res.json());
@@ -244,7 +199,6 @@ export default function ToolsPage() {
     );
 
     const fetchHuntRuns = async () => {
-        if (isDemo) return;
         const runs = await apiFetch('/api/v1/hunts/runs', { auth: true });
         if (runs.ok) setHuntRuns(await runs.json());
     };
@@ -271,10 +225,6 @@ export default function ToolsPage() {
             key: 'action',
             render: (_: any, record: any) => (
                 <Button size="small" icon={<PlayCircleOutlined />} onClick={async () => {
-                    if (isDemo) {
-                        messageApi.success('[DEMO] Hunt executed');
-                        return;
-                    }
                     const res = await apiFetch(`/api/v1/hunts/${record.id}/run`, { method: 'POST', auth: true });
                     if (res.ok) {
                         messageApi.success('Hunt executed');
@@ -308,10 +258,6 @@ export default function ToolsPage() {
             key: 'action',
             render: (_: any, record: any) => (
                 <Button size="small" icon={<ThunderboltOutlined />} onClick={async () => {
-                    if (isDemo) {
-                        messageApi.success('[DEMO] Rule executed');
-                        return;
-                    }
                     const res = await apiFetch(`/api/v1/detections/rules/${record.id}/run`, { method: 'POST', auth: true });
                     if (res.ok) {
                         messageApi.success('Rule executed');
@@ -357,13 +303,6 @@ export default function ToolsPage() {
 
     const handleCreateHunt = async (values: any) => {
         const tags = values.mitre_tags ? values.mitre_tags.split(',').map((t: string) => t.trim()).filter(Boolean) : [];
-        if (isDemo) {
-            messageApi.success('[DEMO] Hunt created');
-            setHunts([...hunts, { ...values, id: `demo-${Date.now()}`, mitre_tags: tags }]);
-            setHuntModalOpen(false);
-            huntForm.resetFields();
-            return;
-        }
         const res = await apiFetch('/api/v1/hunts', {
             method: 'POST',
             auth: true,
@@ -381,13 +320,6 @@ export default function ToolsPage() {
 
     const handleCreateDetection = async (values: any) => {
         const tags = values.mitre_tags ? values.mitre_tags.split(',').map((t: string) => t.trim()).filter(Boolean) : [];
-        if (isDemo) {
-            messageApi.success('[DEMO] Detection created');
-            setDetections([...detections, { ...values, id: `demo-${Date.now()}`, mitre_tags: tags }]);
-            setDetectModalOpen(false);
-            detectForm.resetFields();
-            return;
-        }
         const res = await apiFetch('/api/v1/detections/rules', {
             method: 'POST',
             auth: true,
@@ -415,13 +347,6 @@ export default function ToolsPage() {
                 return { action, description: line };
             })
             : undefined;
-        if (isDemo) {
-            messageApi.success('[DEMO] Playbook created');
-            setPlaybooks([...playbooks, { ...values, id: `demo-${Date.now()}`, steps: steps || [] }]);
-            setPlaybookModalOpen(false);
-            playbookForm.resetFields();
-            return;
-        }
         const res = await apiFetch('/api/v1/playbooks', {
             method: 'POST',
             auth: true,
@@ -439,12 +364,6 @@ export default function ToolsPage() {
 
     const handleRunPlaybook = async (values: any) => {
         if (!activePlaybookId) return;
-        if (isDemo) {
-            messageApi.success('[DEMO] Playbook executed');
-            setPlaybookRunModalOpen(false);
-            playbookRunForm.resetFields();
-            return;
-        }
         const res = await apiFetch(`/api/v1/playbooks/${activePlaybookId}/run`, {
             method: 'POST',
             auth: true,

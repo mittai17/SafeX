@@ -5,12 +5,20 @@ from sqlalchemy import select
 from backend.app.core.db import get_session
 from backend.app.api.deps import get_current_user, verify_agent_token
 from backend.app.models.schema import Asset, Metric, AssetCommand, Tenant, Alert, Vulnerability, Evidence
+from backend.app.core.ai_local import call_ollama, build_vuln_prompt, parse_vuln_output
 from backend.app.models.payloads import AgentIngest, CommandRequest
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import hashlib
 from pydantic import BaseModel
-from typing import List
+from typing import List, Dict
+import json
+import hashlib
+from pydantic import BaseModel
+
+# Simple in-memory cache for live network connections (AssetID -> List[Conn])
+# In production, use Redis or TimeScaleDB
+LIVE_CONNECTIONS: Dict[str, List] = {}
 
 class VulnerabilityItem(BaseModel):
     package: str
@@ -50,6 +58,43 @@ async def report_vulnerability(
         session.add(vuln)
     
     await session.commit()
+    # Local AI triage to raise higher-fidelity alert
+    try:
+        context = {
+            "hostname": report.hostname,
+            "vulnerabilities": [
+                {
+                    "package": v.package,
+                    "severity": v.severity,
+                    "description": v.description
+                } for v in report.vulnerabilities
+            ]
+        }
+        content = call_ollama(build_vuln_prompt(context), timeout_s=10)
+        triage = parse_vuln_output(content)
+        sev = (triage.get("severity") or "Low").capitalize()
+        if sev in ["High", "Critical"]:
+            window_start = datetime.utcnow() - timedelta(minutes=30)
+            recent = await session.execute(
+                select(Alert).where(
+                    Alert.tenant_id == asset.tenant_id,
+                    Alert.rule_name == "AI Vulnerability Triage",
+                    Alert.created_at >= window_start
+                )
+            )
+            if not recent.scalars().first():
+                alert = Alert(
+                    tenant_id=asset.tenant_id,
+                    severity=sev,
+                    rule_name="AI Vulnerability Triage",
+                    description=f"{triage.get('summary') or 'High-risk vulnerability set detected'} on {asset.hostname}.",
+                    resolved=False
+                )
+                session.add(alert)
+                await session.commit()
+    except Exception:
+        pass
+
     return {"status": "ok", "count": len(report.vulnerabilities)}
 
 @router.post("/ingest")
@@ -102,24 +147,33 @@ async def ingest_data(
         network_recv_kbps=data.network_recv_kbps
     )
     session.add(metric)
+    
+    # Update Live Connections Cache
+    if data.active_connections:
+        LIVE_CONNECTIONS[str(asset.id)] = data.active_connections
 
     # 3.5 Check for Alerts
     net_total = (data.network_sent_kbps or 0) + (data.network_recv_kbps or 0)
+    critical_alerts_created = []
 
     if data.cpu_percent > 80.0:
+        sev = "Critical" if data.cpu_percent > 90 else "High"
         alert = Alert(
             tenant_id=tenant.id,
-            severity="Critical" if data.cpu_percent > 90 else "High",
+            severity=sev,
             rule_name="High CPU Utilization",
             description=f"CPU usage is at {data.cpu_percent}% on {data.hostname}",
             resolved=False
         )
         session.add(alert)
+        if sev == "Critical":
+            critical_alerts_created.append({"rule_name": alert.rule_name, "description": alert.description, "hostname": data.hostname})
 
     if data.memory_percent > 85.0:
+        sev = "High" if data.memory_percent > 95 else "Medium"
         alert = Alert(
             tenant_id=tenant.id,
-            severity="High" if data.memory_percent > 95 else "Medium",
+            severity=sev,
             rule_name="High Memory Utilization",
             description=f"Memory usage is at {data.memory_percent}% on {data.hostname}",
             resolved=False
@@ -146,7 +200,6 @@ async def ingest_data(
         )
         session.add(alert)
 
-    
     # 4. Fetch pending commands
     result = await session.execute(
         select(AssetCommand).where(AssetCommand.asset_id == asset.id, AssetCommand.status == "pending")
@@ -160,6 +213,21 @@ async def ingest_data(
         session.add(cmd)
         
     await session.commit()
+
+    # Notify webhook for critical alerts (market: Slack/Teams integration)
+    if critical_alerts_created:
+        from backend.app.api.v1.settings import get_tenant_webhook_url, notify_webhook_critical_alert
+        webhook_url = await get_tenant_webhook_url(session, tenant.id)
+        if webhook_url:
+            from datetime import datetime
+            for a in critical_alerts_created:
+                await notify_webhook_critical_alert(webhook_url, {
+                    "event": "critical_alert",
+                    "rule_name": a["rule_name"],
+                    "description": a["description"],
+                    "hostname": a["hostname"],
+                    "timestamp": datetime.utcnow().isoformat(),
+                })
     
     return {"status": "received", "commands": command_strings}
 
@@ -174,6 +242,25 @@ async def list_assets(
     assets = result.scalars().all()
     # Serialize JSON fields if needed, but return list is fine
     return assets
+
+
+@router.post("/scan")
+async def queue_scan_all_assets(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    """Queue 'perform_deep_scan' command for all assets in the tenant. Agents will run the scan on next ingest poll."""
+    if (current_user.role or "").lower() == "viewer":
+        raise HTTPException(status_code=403, detail="Not authorized")
+    result = await session.execute(select(Asset).where(Asset.tenant_id == current_user.tenant_id))
+    assets = result.scalars().all()
+    queued = 0
+    for asset in assets:
+        cmd = AssetCommand(asset_id=asset.id, command="perform_deep_scan")
+        session.add(cmd)
+        queued += 1
+    await session.commit()
+    return {"status": "queued", "message": f"Deep scan queued for {queued} asset(s). Results will appear as threats are detected.", "assets_queued": queued}
 
 @router.get("/{asset_id}")
 async def get_asset(
@@ -278,3 +365,15 @@ async def get_asset_vulnerabilities(
 
     result = await session.execute(select(Vulnerability).where(Vulnerability.asset_id == asset_id))
     return result.scalars().all()
+
+@router.get("/{asset_id}/connections")
+async def get_asset_connections(
+    asset_id: str,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    asset = await session.get(Asset, asset_id)
+    if not asset or asset.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=404, detail="Asset not found")
+        
+    return LIVE_CONNECTIONS.get(asset_id, [])

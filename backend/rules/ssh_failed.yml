@@ -1,0 +1,14 @@
+
+title: Repeated SSH Failure
+id: 2
+status: experimental
+description: Detects multiple failed SSH logins
+author: CyberGuard
+logsource:
+    service: sshd
+    product: linux
+detection:
+    selection:
+        message: '*Failed password*'
+    condition: selection
+level: medium

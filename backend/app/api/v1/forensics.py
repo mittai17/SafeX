@@ -4,18 +4,99 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from backend.app.core.db import get_session
 from backend.app.api.deps import verify_agent_token
-from backend.app.models.schema import Case, Evidence, Asset, User, Tenant
+from backend.app.models.schema import Case, Evidence, Asset, User, Tenant, Alert
 from backend.app.api.deps import get_current_user
 from backend.app.models.payloads import EvidenceUpload
-from datetime import datetime
+from datetime import datetime, timedelta
 from pydantic import BaseModel
 from typing import Optional, Any, List, Dict
 import json
 import hashlib
 import csv
 import io
+from backend.app.core.ai_local import (
+    call_ollama, 
+    build_config_audit_prompt, 
+    parse_config_audit_output, 
+    build_threat_prompt, 
+    parse_threat_output,
+    build_log_anomaly_prompt,
+    parse_log_anomaly_output
+)
+from backend.app.core.sigma_engine import sigma_engine
 
 router = APIRouter()
+
+class ThreatReport(BaseModel):
+
+    hostname: str
+    process_name: Optional[str] = None
+    cmdline: Optional[str] = None
+    pid: Optional[int] = None
+    detected_at: str
+    description: str
+
+# ... (rest of models)
+
+@router.post("/report_threat")
+async def report_threat(
+    report: ThreatReport,
+    session: AsyncSession = Depends(get_session),
+    _token_guard: None = Depends(verify_agent_token)
+):
+    # 1. Find Asset
+    result = await session.execute(select(Asset).where(Asset.hostname == report.hostname))
+    asset = result.scalars().first()
+    if not asset:
+        return {"status": "error", "message": "Asset not found"}
+    
+    # 2. AI Analysis
+    try:
+        context = {
+            "process_name": report.process_name,
+            "cmdline": report.cmdline,
+            "description": report.description
+        }
+        prompt = build_threat_prompt(context)
+        ai_resp = call_ollama(prompt, timeout_s=10)
+        parsed = parse_threat_output(ai_resp)
+        
+        # 3. Create Alert if Malicious
+        alert_action = "Monitor"
+        if parsed["is_malicious"]:
+            alert = Alert(
+                tenant_id=asset.tenant_id,
+                severity=parsed["severity"],
+                rule_name=f"AI Threat Detection: {parsed['classification']}",
+                description=f"Process {report.process_name} ({report.pid}) flagged: {parsed['reasoning']}",
+                resolved=False
+            )
+            session.add(alert)
+            alert_action = parsed["suggested_action"]
+            
+            # Store Evidence
+            evidence_content = {
+                "report": report.dict(),
+                "analysis": parsed
+            }
+            _store_evidence(asset, "threat_detection", evidence_content, session)
+            await session.commit()
+            
+        return {
+            "status": "processed", 
+            "is_malicious": parsed["is_malicious"], 
+            "action": alert_action,
+            "severity": parsed["severity"]
+        }
+        
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+
+
+
+
 
 class ForensicSnapshot(BaseModel):
     hostname: str
@@ -27,12 +108,110 @@ class ForensicSnapshot(BaseModel):
     users: Optional[List[Dict[str, Any]]] = None
     auth_log: Optional[List[str]] = None
     system_log: Optional[List[str]] = None
+    firewall: Optional[str] = None
 
 class DatasetUpload(BaseModel):
     name: str
     hostname: Optional[str] = None
     records: List[Dict[str, Any]]
     source: Optional[str] = None
+
+class ConfigAuditRequest(BaseModel):
+    hostname: str
+    filename: str
+    content: str
+
+
+SIGMA_ALERT_WINDOW_MINUTES = 15
+
+
+def _sigma_level_to_severity(level: str) -> str:
+    if not level:
+        return "Low"
+    normalized = level.strip().lower()
+    return {
+        "critical": "Critical",
+        "high": "High",
+        "medium": "Medium",
+        "low": "Low",
+    }.get(normalized, "Low")
+
+
+def _build_sigma_events(snapshot: ForensicSnapshot) -> List[Dict[str, Any]]:
+    events: List[Dict[str, Any]] = []
+    if snapshot.processes:
+        for proc in snapshot.processes:
+            name = proc.get("name") or ""
+            cmdline_raw = proc.get("cmdline") or []
+            cmdline = " ".join(cmdline_raw) if isinstance(cmdline_raw, list) else str(cmdline_raw)
+            details = " ".join(part for part in [name, cmdline] if part).strip()
+            if details:
+                events.append(
+                    {
+                        "Details": details,
+                        "process_name": name,
+                        "command_line": cmdline,
+                        "event_type": "process",
+                    }
+                )
+    if snapshot.auth_log:
+        for line in snapshot.auth_log:
+            if line:
+                events.append({"message": line, "event_type": "auth_log"})
+    if snapshot.system_log:
+        for line in snapshot.system_log:
+            if line:
+                events.append({"message": line, "event_type": "system_log"})
+    return events
+
+
+async def _create_sigma_alerts(
+    matches: List[Dict[str, Any]],
+    asset: Asset,
+    session: AsyncSession,
+) -> None:
+    if not matches:
+        return
+    unique: Dict[str, Dict[str, Any]] = {}
+    for match in matches:
+        key = str(match.get("id") or match.get("title") or match.get("description") or "sigma")
+        if key not in unique:
+            unique[key] = match
+
+    window_start = datetime.utcnow() - timedelta(minutes=SIGMA_ALERT_WINDOW_MINUTES)
+    for match in unique.values():
+        rule_name = match.get("title") or "Sigma Rule Match"
+        severity = _sigma_level_to_severity(match.get("level") or "")
+        tags = match.get("tags") or []
+        description = f"Sigma rule matched on {asset.hostname}: {match.get('description') or 'Indicators present'}"
+        if tags:
+            if isinstance(tags, list):
+                tags_str = ", ".join(str(t) for t in tags)
+            else:
+                tags_str = str(tags)
+            description = f"{description} Tags: {tags_str}"
+
+        recent = await session.execute(
+            select(Alert).where(
+                Alert.tenant_id == asset.tenant_id,
+                Alert.rule_name == rule_name,
+                Alert.description == description,
+                Alert.created_at >= window_start,
+            )
+        )
+        if recent.scalars().first():
+            continue
+
+        session.add(
+            Alert(
+                tenant_id=asset.tenant_id,
+                severity=severity,
+                rule_name=rule_name,
+                description=description,
+                resolved=False,
+            )
+        )
+
 
 SEVERITY_WEIGHT = {
     "critical": 30,
@@ -188,9 +367,19 @@ async def ingest_snapshot(
         created.append(_store_evidence(asset, "auth_log", snapshot.auth_log, session))
     if snapshot.system_log:
         created.append(_store_evidence(asset, "system_log", snapshot.system_log, session))
+    
+    if snapshot.firewall:
+        created.append(_store_evidence(asset, "firewall_rules", snapshot.firewall, session))
 
     if not created:
         return {"status": "no_data", "message": "Snapshot contained no supported sections"}
+
+    if sigma_engine.has_rules():
+        sigma_matches: List[Dict[str, Any]] = []
+        for event in _build_sigma_events(snapshot):
+            sigma_matches.extend(sigma_engine.check_event(event))
+        if sigma_matches:
+            await _create_sigma_alerts(sigma_matches, asset, session)
 
     await session.commit()
     return {"status": "saved", "count": len(created), "evidence_ids": [str(e.id) for e in created]}
@@ -412,12 +601,15 @@ def _build_pdf_report(analysis: Dict[str, Any]) -> bytes:
     pdf += f"{xref_start}\n%%EOF".encode("latin-1")
     return pdf
 
-@router.get("/analysis")
 async def analyze_forensics(
-    hostname: Optional[str] = Query(None),
-    limit: int = Query(20, ge=1, le=100),
-    session: AsyncSession = Depends(get_session)
+    session: AsyncSession,
+    hostname: Optional[str] = None,
+    limit: int = 20
 ):
+    """
+    Core logic for forensics analysis. 
+    Moved out of endpoint to allow internal calls from AI module without Query object issues.
+    """
     query = select(Evidence).order_by(Evidence.uploaded_at.desc()).limit(limit)
     if hostname:
         query = query.where(Evidence.hostname == hostname)
@@ -483,6 +675,16 @@ async def analyze_forensics(
         "timeline": sorted(timeline, key=lambda e: e["timestamp"])
     }
 
+
+
+@router.get("/analysis")
+async def analyze_forensics_endpoint(
+    hostname: Optional[str] = Query(None),
+    limit: int = Query(20, ge=1, le=100),
+    session: AsyncSession = Depends(get_session)
+):
+    return await analyze_forensics(session=session, hostname=hostname, limit=limit)
+
 @router.get("/timeline")
 async def get_timeline(
     hostname: Optional[str] = Query(None),
@@ -490,6 +692,57 @@ async def get_timeline(
 ):
     analysis = await analyze_forensics(hostname=hostname, session=session)
     return analysis.get("timeline", [])
+
+@router.post("/ai-analyze-logs")
+async def ai_analyze_logs(
+    hostname: str = Query(...),
+    session: AsyncSession = Depends(get_session)
+):
+    # Search for latest logs
+    result = await session.execute(
+        select(Evidence).where(
+            Evidence.hostname == hostname,
+            Evidence.evidence_type.in_(["auth_log", "system_log"])
+        ).order_by(Evidence.uploaded_at.desc()).limit(5)
+    )
+    evidences = result.scalars().all()
+    if not evidences:
+        return {"status": "no_data", "message": "No logs found for this host"}
+    
+    all_logs = []
+    for ev in evidences:
+        if ev.content:
+            try:
+                all_logs.extend(json.loads(ev.content))
+            except:
+                pass
+    
+    if not all_logs:
+        return {"status": "no_data", "message": "No log lines to analyze"}
+    
+    # Analyze with AI
+    prompt = build_log_anomaly_prompt(all_logs[:100]) # Limit context window
+    resp = call_ollama(prompt)
+    analysis = parse_log_anomaly_output(resp)
+    
+    # Store findings as alerts if high severity
+    for alert in analysis.get("alerts", []):
+        if alert.get("severity", "Low") in ["High", "Critical"]:
+             # find asset for tenant_id
+            asset_res = await session.execute(select(Asset).where(Asset.hostname == hostname))
+            asset = asset_res.scalars().first()
+            if asset:
+                new_alert = Alert(
+                    tenant_id=asset.tenant_id,
+                    severity=alert["severity"],
+                    rule_name=f"AI Log Insight: {alert['type']}",
+                    description=f"{alert['message']} (Confidence: {alert['confidence']})",
+                    resolved=False
+                )
+                session.add(new_alert)
+    
+    await session.commit()
+    return analysis
 
 @router.post("/datasets")
 async def upload_dataset(data: DatasetUpload, session: AsyncSession = Depends(get_session)):
@@ -588,8 +841,24 @@ async def export_analysis(
     )
 
 @router.get("/evidence")
-async def list_evidence(session: AsyncSession = Depends(get_session)):
-    result = await session.execute(select(Evidence).order_by(Evidence.uploaded_at.desc()))
+async def list_evidence(
+    hostname: Optional[str] = Query(None),
+    evidence_type: Optional[str] = Query(None),
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    query = (
+        select(Evidence)
+        .join(Asset, Evidence.asset_id == Asset.id)
+        .where(Asset.tenant_id == current_user.tenant_id)
+        .order_by(Evidence.uploaded_at.desc())
+    )
+    if hostname:
+        query = query.where(Evidence.hostname == hostname)
+    if evidence_type:
+        query = query.where(Evidence.evidence_type == evidence_type)
+
+    result = await session.execute(query)
     evidences = result.scalars().all()
     # Parse JSON content for response
     return [
@@ -645,3 +914,40 @@ async def download_evidence(
         media_type="application/json",
         headers={"Content-Disposition": f"attachment; filename={evidence.file_name}"}
     )
+
+@router.post("/audit_config")
+async def audit_config(
+    req: ConfigAuditRequest,
+    session: AsyncSession = Depends(get_session),
+    _token_guard: None = Depends(verify_agent_token)
+):
+    # Find Asset
+    result = await session.execute(select(Asset).where(Asset.hostname == req.hostname))
+    asset = result.scalars().first()
+    if not asset:
+        return {"status": "error", "message": "Asset not found"}
+
+    # Run AI Analysis
+    try:
+        prompt = build_config_audit_prompt(req.filename, req.content)
+        ai_resp = call_ollama(prompt, timeout_s=15)
+        parsed = parse_config_audit_output(ai_resp)
+        
+        # If score is low, create an Alert
+        if parsed["score"] < 80:
+             alert = Alert(
+                tenant_id=asset.tenant_id,
+                severity="High" if parsed["score"] < 50 else "Medium",
+                rule_name="Config Security Audit Failed",
+                description=f"Issue in {req.filename}: {parsed['summary']}",
+                resolved=False
+            )
+             session.add(alert)
+        
+        # Store full report as Evidence
+        evidence = _store_evidence(asset, "config_audit", parsed, session)
+        await session.commit()
+        
+        return {"status": "analyzed", "score": parsed["score"], "issues": parsed["issues"]}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}

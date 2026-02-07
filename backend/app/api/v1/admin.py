@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from typing import List
@@ -6,7 +6,7 @@ import uuid
 from passlib.context import CryptContext
 
 from backend.app.core.db import get_session
-from backend.app.models.schema import Tenant, User
+from backend.app.models.schema import AuditLog, Tenant, User
 from backend.app.models.payloads import UserCreate, UserRead
 from backend.app.api.deps import get_current_user
 from sqlmodel import SQLModel
@@ -27,7 +27,8 @@ class TenantRead(SQLModel):
 async def create_tenant(
     tenant_in: TenantCreate,
     session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    request: Request = None
 ):
     if (current_user.role or "").lower() != "admin": # Enforce Admin Role
         raise HTTPException(status_code=403, detail="Only admins can create tenants")
@@ -40,6 +41,16 @@ async def create_tenant(
     session.add(tenant)
     await session.commit()
     await session.refresh(tenant)
+    session.add(AuditLog(
+        tenant_id=current_user.tenant_id,
+        user_id=current_user.id,
+        action="TENANT_CREATED",
+        resource_type="tenant",
+        resource_id=tenant.id,
+        details=f"Created tenant {tenant.name}",
+        ip_address=request.client.host if request and request.client else None
+    ))
+    await session.commit()
     return tenant
 
 @router.get("/tenants", response_model=List[Tenant])
@@ -57,7 +68,8 @@ async def list_tenants(
 async def create_user_admin(
     user_in: UserCreate,
     session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    request: Request = None
 ):
     if (current_user.role or "").lower() != "admin":
         raise HTTPException(status_code=403, detail="Only admins can create users")
@@ -88,6 +100,16 @@ async def create_user_admin(
     session.add(new_user)
     await session.commit()
     await session.refresh(new_user)
+    session.add(AuditLog(
+        tenant_id=current_user.tenant_id,
+        user_id=current_user.id,
+        action="USER_CREATED",
+        resource_type="user",
+        resource_id=new_user.id,
+        details=f"Created user {new_user.email} ({new_user.role})",
+        ip_address=request.client.host if request and request.client else None
+    ))
+    await session.commit()
     return new_user
 
 @router.get("/users", response_model=List[UserRead])

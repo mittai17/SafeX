@@ -3,12 +3,46 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { apiFetch } from '@/lib/api';
-import { Table, Tag, Button, Modal, Space, Typography, Select, Form, message, Timeline, Tabs, Progress, List, Divider, Input, Upload, Switch, Tooltip } from 'antd';
+import { Table, Tag, Button, Modal, Space, Typography, Select, Form, message, Timeline, Tabs, Progress, List, Divider, Input, Upload, Switch, Tooltip, Alert } from 'antd';
 import { FileProtectOutlined, EyeOutlined, DownloadOutlined, PlusCircleOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
+import usePageVisibility from '@/lib/usePageVisibility';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
+
+const AI_SUMMARY =
+    'CyberGuard provides real-time AI-assisted security analysis using a local LLM for privacy-safe monitoring, combined with optional deep reasoning via OpenRouter for advanced forensic investigations.';
+
+const AI_TAGS = [
+    'AI-Assisted (Not AI-Driven)',
+    'Privacy-Preserving AI',
+    'Air-Gapped Compatible',
+    'SOC-Friendly',
+    'Forensics-Safe',
+    'SaaS-Ready'
+];
+
+const LIVE_AI_FEATURES = [
+    'Real-time alert explanation',
+    'Live event correlation',
+    'Continuous incident context',
+    'Investigation guidance (advisory)',
+    'Confidence scoring',
+    'Shift-handover summaries',
+    'Privacy-first (metadata only)',
+    'Read-only and non-intrusive'
+];
+
+const DEEP_AI_FEATURES = [
+    'Deep case analysis',
+    'Possible attack scenarios',
+    'Evidence gap identification',
+    'Investigation strategy recommendations',
+    'Executive-readable summaries',
+    'Analyst question answering',
+    'Explicit consent and sanitization'
+];
 
 export default function ForensicsPage() {
     const [evidence, setEvidence] = useState<any[]>([]);
@@ -17,6 +51,11 @@ export default function ForensicsPage() {
     const [aiInsights, setAiInsights] = useState<any>(null);
     const [aiLoading, setAiLoading] = useState(false);
     const [aiError, setAiError] = useState<string | null>(null);
+    const [aiStatus, setAiStatus] = useState<any>(null);
+    const [aiStatusError, setAiStatusError] = useState<string | null>(null);
+    const [evidenceError, setEvidenceError] = useState<string | null>(null);
+    const [analysisError, setAnalysisError] = useState<string | null>(null);
+    const [lastUpdated, setLastUpdated] = useState<string | null>(null);
     const [selectedHost, setSelectedHost] = useState<string | undefined>(undefined);
     const [datasets, setDatasets] = useState<any[]>([]);
     const [datasetLoading, setDatasetLoading] = useState(false);
@@ -36,94 +75,71 @@ export default function ForensicsPage() {
     const [caseLoading, setCaseLoading] = useState(false);
     const [form] = Form.useForm();
     const [messageApi, contextHolder] = message.useMessage();
+    const isVisible = usePageVisibility();
+
+    const readApiError = async (res: Response, fallback: string) => {
+        try {
+            const text = await res.text();
+            if (!text) return fallback;
+            try {
+                const data = JSON.parse(text);
+                return data?.detail || data?.error || fallback;
+            } catch {
+                return text;
+            }
+        } catch {
+            return fallback;
+        }
+    };
 
     const fetchEvidence = async () => {
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            setEvidence([
-                { id: '1', file_name: 'memory_dump.raw', type: 'memory', file_hash_sha256: 'abc123mockhash', hostname: 'workstation-5', uploaded_at: new Date().toISOString(), size_bytes: 500000000 },
-                { id: '2', file_name: 'auth.log', type: 'log', file_hash_sha256: 'def456mockhash', hostname: 'server-db', uploaded_at: new Date().toISOString(), size_bytes: 2000 },
-                { id: '3', file_name: 'registry_hives.zip', type: 'disk', file_hash_sha256: '789xyzmock', hostname: 'workstation-2', uploaded_at: new Date().toISOString(), size_bytes: 15000000 }
-            ]);
-            if (!selectedHost) setSelectedHost('workstation-5');
-            if (!datasetHost) setDatasetHost('workstation-5');
-            setLoading(false);
-            return;
-        }
-
+        setEvidenceError(null);
         try {
             const res = await apiFetch('/api/v1/forensics/evidence', { auth: true });
             if (res.ok) {
                 const json = await res.json();
                 setEvidence(json);
-                const hosts = Array.from(new Set(json.map((e: any) => e.hostname).filter(Boolean)));
+                const hosts = Array.from(new Set(json.map((e: any) => e.hostname).filter(Boolean))) as string[];
                 if (!selectedHost && hosts.length > 0) setSelectedHost(hosts[0]);
                 if (!datasetHost && hosts.length > 0) setDatasetHost(hosts[0]);
+            } else {
+                setEvidenceError('Failed to load evidence');
             }
         } catch (e) {
             console.error("Failed to fetch evidence", e);
+            setEvidenceError('Failed to load evidence');
         } finally {
             setLoading(false);
+            setLastUpdated(new Date().toISOString());
         }
     };
 
     const fetchAnalysis = async (hostname?: string) => {
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            setAnalysis({
-                risk_score: 74,
-                anomalies: [
-                    { title: 'Suspicious process observed', severity: 'High', details: 'powershell.exe spawned with encoded command' },
-                    { title: 'Repeated authentication failures', severity: 'Medium', details: '12 failed login attempts in 5 minutes' }
-                ],
-                mitre: [
-                    { tactic: 'Execution', technique_id: 'T1059', technique: 'Command and Scripting Interpreter' },
-                    { tactic: 'Credential Access', technique_id: 'T1110', technique: 'Brute Force' }
-                ],
-                timeline: [
-                    { timestamp: new Date().toISOString(), title: 'Repeated authentication failures', severity: 'Medium', details: 'Auth failures spiked', mitre: { technique_id: 'T1110' } },
-                    { timestamp: new Date().toISOString(), title: 'Suspicious process observed', severity: 'High', details: 'Encoded PowerShell', mitre: { technique_id: 'T1059' } }
-                ]
-            });
-            return;
-        }
-
+        setAnalysisError(null);
         try {
             const res = await apiFetch(`/api/v1/forensics/analysis${hostname ? `?hostname=${hostname}` : ''}`, { auth: true });
             if (res.ok) {
                 setAnalysis(await res.json());
+            } else {
+                setAnalysisError('Analysis unavailable');
             }
         } catch (e) {
             console.error("Failed to fetch analysis", e);
+            setAnalysisError('Analysis unavailable');
         }
     };
 
     const fetchAiInsights = async (hostname?: string) => {
         setAiLoading(true);
         setAiError(null);
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            setAiInsights({
-                available: true,
-                summary: 'Potential compromise sequence detected with auth failures and suspicious PowerShell execution.',
-                root_cause: 'Likely credential guessing followed by execution via encoded PowerShell.',
-                recommendations: [
-                    'Reset affected credentials and enforce MFA.',
-                    'Block suspicious IPs and review authentication logs.',
-                    'Isolate host and perform memory triage.'
-                ]
-            });
-            setAiLoading(false);
-            return;
-        }
         try {
             const res = await apiFetch(`/api/v1/ai/insights${hostname ? `?hostname=${hostname}` : ''}`, { auth: true });
             if (res.ok) {
                 const json = await res.json();
                 setAiInsights(json);
-                if (json.error) setAiError(json.error);
+                if (json?.available === false && json?.error) setAiError(json.error);
             } else {
-                setAiError('AI insights request failed');
+                setAiError(await readApiError(res, 'AI insights request failed'));
             }
         } catch (e) {
             setAiError('AI insights error');
@@ -132,17 +148,50 @@ export default function ForensicsPage() {
         }
     };
 
-    const fetchDatasets = async () => {
-        setDatasetLoading(true);
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            setDatasets([
-                { id: 'ds-1', name: 'Phishing Indicators', hostname: 'workstation-5', source: 'upload', record_count: 132, uploaded_at: new Date().toISOString(), hash: 'mockhash123' },
-                { id: 'ds-2', name: 'Process Baseline', hostname: 'server-db', source: 'snapshot', record_count: 88, uploaded_at: new Date().toISOString(), hash: 'mockhash456' }
-            ]);
-            setDatasetLoading(false);
+    const fetchAiStatus = async () => {
+        setAiStatusError(null);
+        try {
+            const res = await apiFetch('/api/v1/ai/status', { auth: true });
+            if (res.ok) {
+                setAiStatus(await res.json());
+            } else {
+                setAiStatusError(await readApiError(res, 'AI status unavailable'));
+            }
+        } catch (e) {
+            setAiStatusError('AI status unavailable');
+        }
+    };
+
+    const [logAnalysis, setLogAnalysis] = useState<any>(null);
+    const [logAiLoading, setLogAiLoading] = useState(false);
+
+    const handleAiLogAnalysis = async () => {
+        if (!selectedHost) {
+            messageApi.warning('Please select a host first');
             return;
         }
+        setLogAiLoading(true);
+        try {
+            const res = await apiFetch(`/api/v1/forensics/ai-analyze-logs?hostname=${selectedHost}`, {
+                method: 'POST',
+                auth: true
+            });
+            if (res.ok) {
+                const json = await res.json();
+                setLogAnalysis(json);
+                messageApi.success('AI Log Analysis complete');
+            } else {
+                messageApi.error('AI Log Analysis failed');
+            }
+        } catch (e) {
+            messageApi.error('Error analyzing logs');
+        } finally {
+            setLogAiLoading(false);
+        }
+    };
+
+    const fetchDatasets = async () => {
+        setDatasetLoading(true);
         try {
             const res = await apiFetch('/api/v1/forensics/datasets', { auth: true });
             if (res.ok) {
@@ -156,12 +205,6 @@ export default function ForensicsPage() {
     };
 
     const downloadExport = async (format: 'json' | 'csv' | 'pdf') => {
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            messageApi.success(`[DEMO] ${format.toUpperCase()} export generated`);
-            return;
-        }
-
         try {
             const res = await apiFetch(`/api/v1/forensics/export?format=${format}${selectedHost ? `&hostname=${selectedHost}` : ''}`, { auth: true });
             if (!res.ok) {
@@ -288,12 +331,6 @@ export default function ForensicsPage() {
             source: datasetSource,
             records: normalizedRecords
         };
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            messageApi.success('[DEMO] Dataset uploaded');
-            fetchDatasets();
-            return;
-        }
         try {
             const res = await apiFetch('/api/v1/forensics/datasets', {
                 method: 'POST',
@@ -315,16 +352,6 @@ export default function ForensicsPage() {
 
     const fetchCases = async () => {
         setCaseLoading(true);
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            setCases([
-                { id: '101', title: 'Suspicious RDP Activity', status: 'Open' },
-                { id: '102', title: 'Malware Outbreak', status: 'Investigation' }
-            ]);
-            setCaseLoading(false);
-            return;
-        }
-
         try {
             const res = await apiFetch('/api/v1/cases', { auth: true });
             if (res.ok) {
@@ -338,22 +365,32 @@ export default function ForensicsPage() {
     };
 
     useEffect(() => {
+        if (!isVisible) return;
         fetchEvidence();
-        const interval = setInterval(fetchEvidence, 5000); // Poll every 5s
+        const interval = setInterval(fetchEvidence, 15000);
         return () => clearInterval(interval);
-    }, []);
+    }, [isVisible]);
 
     useEffect(() => {
+        if (!isVisible) return;
         fetchAnalysis(selectedHost);
-        const interval = setInterval(() => fetchAnalysis(selectedHost), 8000);
+        const interval = setInterval(() => fetchAnalysis(selectedHost), 20000);
         return () => clearInterval(interval);
-    }, [selectedHost]);
+    }, [selectedHost, isVisible]);
 
     useEffect(() => {
+        if (!isVisible) return;
         fetchAiInsights(selectedHost);
-        const interval = setInterval(() => fetchAiInsights(selectedHost), 15000);
+        const interval = setInterval(() => fetchAiInsights(selectedHost), 30000);
         return () => clearInterval(interval);
-    }, [selectedHost]);
+    }, [selectedHost, isVisible]);
+
+    useEffect(() => {
+        if (!isVisible) return;
+        fetchAiStatus();
+        const interval = setInterval(fetchAiStatus, 60000);
+        return () => clearInterval(interval);
+    }, [isVisible]);
 
     useEffect(() => {
         fetchDatasets();
@@ -366,14 +403,6 @@ export default function ForensicsPage() {
     };
 
     const handleLinkEvidence = async (values: any) => {
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            messageApi.success('[DEMO] Evidence linked to case successfully (Simulated)');
-            setIsLinkModalVisible(false);
-            form.resetFields();
-            return;
-        }
-
         try {
             const res = await apiFetch(`/api/v1/cases/${values.case_id}/evidence/${evidenceToLink.id}`, {
                 method: 'POST',
@@ -393,12 +422,6 @@ export default function ForensicsPage() {
     };
 
     const handleDownload = async (record: any) => {
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            messageApi.success('[DEMO] Download logged in Chain of Custody (Simulated)');
-            return;
-        }
-
         try {
             const res = await apiFetch(`/api/v1/forensics/evidence/${record.id}/download`, {
                 auth: true
@@ -485,6 +508,13 @@ export default function ForensicsPage() {
         }
     ];
 
+    const localAvailable = aiStatus?.local?.available;
+    const localStatusLabel = localAvailable === true ? 'Local AI Online' : localAvailable === false ? 'Local AI Offline' : 'Local AI Unknown';
+    const localStatusColor = localAvailable === true ? 'green' : localAvailable === false ? 'red' : 'default';
+    const deepConfigured = aiStatus?.deep?.configured;
+    const deepStatusLabel = deepConfigured === true ? 'Deep AI Configured' : deepConfigured === false ? 'Deep AI Not Configured' : 'Deep AI Unknown';
+    const deepStatusColor = deepConfigured === true ? 'blue' : deepConfigured === false ? 'default' : 'default';
+
     const mitreGraphOption = useMemo(() => {
         const mitre = analysis?.mitre || [];
         const timeline = analysis?.timeline || [];
@@ -527,7 +557,7 @@ export default function ForensicsPage() {
     return (
         <MainLayout>
             {contextHolder}
-            <Space direction="vertical" style={{ width: '100%' }} size="large">
+            <Space orientation="vertical" style={{ width: '100%' }} size="large">
                 <div className="glass-panel" style={{ padding: '24px', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
                         <Title level={2} style={{ margin: 0, textShadow: '0 0 10px rgba(88, 166, 255, 0.3)' }}>
@@ -537,8 +567,28 @@ export default function ForensicsPage() {
                         <Text style={{ color: '#8b949e', marginTop: 4, display: 'block' }}>
                             Secure chain-of-custody storage for acquired artifacts.
                         </Text>
+                        <Text style={{ color: '#8b949e', marginTop: 4, display: 'block', fontSize: 12 }}>
+                            Last updated: {lastUpdated ? new Date(lastUpdated).toLocaleTimeString() : 'N/A'}
+                        </Text>
                     </div>
                 </div>
+
+                {(evidenceError || analysisError) && (
+                    <Alert
+                        type="warning"
+                        showIcon
+                        message="Forensics data unavailable"
+                        description={evidenceError || analysisError}
+                    />
+                )}
+                {!loading && evidence.length === 0 && (
+                    <Alert
+                        type="info"
+                        showIcon
+                        message="No evidence yet"
+                        description="Waiting for forensic snapshots or uploads."
+                    />
+                )}
 
                 <div className="glass-panel" style={{ padding: '24px', borderRadius: '12px', minHeight: '600px' }}>
                     <Tabs
@@ -553,6 +603,7 @@ export default function ForensicsPage() {
                                         rowKey="id"
                                         loading={loading}
                                         pagination={{ pageSize: 12 }}
+                                        locale={{ emptyText: loading ? 'Loading evidence...' : 'No evidence found.' }}
                                     />
                                 )
                             },
@@ -561,6 +612,88 @@ export default function ForensicsPage() {
                                 label: 'AI Analysis',
                                 children: (
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
+                                        <div className="glass-panel" style={{ padding: 20, borderRadius: 12, gridColumn: '1 / span 2' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
+                                                <div>
+                                                    <Title level={4} style={{ color: '#f0f6fc', margin: 0 }}>CyberGuard AI</Title>
+                                                    <Text style={{ color: '#8b949e' }}>{AI_SUMMARY}</Text>
+                                                </div>
+                                                <Space wrap>
+                                                    <Tag color={localStatusColor}>{localStatusLabel}</Tag>
+                                                    <Tag color={deepStatusColor}>{deepStatusLabel}</Tag>
+                                                </Space>
+                                            </div>
+                                            {(aiStatus?.local?.model || aiStatus?.deep?.model) && (
+                                                <Space wrap style={{ marginTop: 8 }}>
+                                                    {aiStatus?.local?.model && (
+                                                        <Tag color="default">Local model: {aiStatus.local.model}</Tag>
+                                                    )}
+                                                    {aiStatus?.deep?.model && (
+                                                        <Tag color="default">Deep model: {aiStatus.deep.model}</Tag>
+                                                    )}
+                                                </Space>
+                                            )}
+                                            {aiStatusError && (
+                                                <Text style={{ color: '#faad14', display: 'block', marginTop: 8 }}>
+                                                    {aiStatusError}
+                                                </Text>
+                                            )}
+                                            {!aiStatus?.local?.available && aiStatus?.local?.error && (
+                                                <Alert
+                                                    type="warning"
+                                                    showIcon
+                                                    message="Local AI unavailable"
+                                                    description={aiStatus.local.error}
+                                                    style={{ marginTop: 12 }}
+                                                />
+                                            )}
+                                            {aiStatus?.deep?.hint && (
+                                                <Alert
+                                                    type="info"
+                                                    showIcon
+                                                    message="Deep AI optional"
+                                                    description={aiStatus.deep.hint}
+                                                    style={{ marginTop: 12 }}
+                                                />
+                                            )}
+                                            <Divider style={{ borderColor: '#30363d' }} />
+                                            <Space wrap>
+                                                {AI_TAGS.map((tag) => (
+                                                    <Tag key={tag} color="geekblue">{tag}</Tag>
+                                                ))}
+                                            </Space>
+                                            <Divider style={{ borderColor: '#30363d' }} />
+                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                                                <div>
+                                                    <Title level={5} style={{ color: '#f0f6fc', marginBottom: 4 }}>Live AI (Local - Phi-3)</Title>
+                                                    <Text style={{ color: '#8b949e', display: 'block', marginBottom: 8 }}>
+                                                        Always running, offline-capable, zero data leakage.
+                                                    </Text>
+                                                    <List
+                                                        dataSource={LIVE_AI_FEATURES}
+                                                        renderItem={(item: string) => (
+                                                            <List.Item style={{ borderColor: '#30363d' }}>
+                                                                <Text style={{ color: '#f0f6fc' }}>{item}</Text>
+                                                            </List.Item>
+                                                        )}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <Title level={5} style={{ color: '#f0f6fc', marginBottom: 4 }}>Deep AI (On-demand - OpenRouter)</Title>
+                                                    <Text style={{ color: '#8b949e', display: 'block', marginBottom: 8 }}>
+                                                        Manual trigger with explicit consent and sanitized inputs.
+                                                    </Text>
+                                                    <List
+                                                        dataSource={DEEP_AI_FEATURES}
+                                                        renderItem={(item: string) => (
+                                                            <List.Item style={{ borderColor: '#30363d' }}>
+                                                                <Text style={{ color: '#f0f6fc' }}>{item}</Text>
+                                                            </List.Item>
+                                                        )}
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
                                         <div>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                                 <Title level={4} style={{ color: '#f0f6fc', marginBottom: 0 }}>Risk Score</Title>
@@ -607,15 +740,29 @@ export default function ForensicsPage() {
                                         </div>
                                         <div className="glass-panel" style={{ padding: 16, borderRadius: 12, gridColumn: '1 / span 2' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                <Title level={4} style={{ color: '#f0f6fc', margin: 0 }}>AI Brief</Title>
+                                                <Space align="center" size="small">
+                                                    <Title level={4} style={{ color: '#f0f6fc', margin: 0 }}>AI Brief</Title>
+                                                    {aiInsights && (
+                                                        <Tag color={aiInsights?.available ? 'green' : 'default'}>
+                                                            {aiInsights?.available ? 'AI Online' : 'AI Offline'}
+                                                        </Tag>
+                                                    )}
+                                                    {aiInsights?.model && (
+                                                        <Tag color="blue">{aiInsights.model}</Tag>
+                                                    )}
+                                                </Space>
                                                 <Button size="small" loading={aiLoading} onClick={() => fetchAiInsights(selectedHost)}>
                                                     Refresh AI
                                                 </Button>
                                             </div>
                                             {aiError && (
-                                                <Text style={{ color: '#faad14', display: 'block', marginTop: 8 }}>
-                                                    {aiError}
-                                                </Text>
+                                                <Alert
+                                                    type="warning"
+                                                    showIcon
+                                                    message="AI insights unavailable"
+                                                    description={aiError}
+                                                    style={{ marginTop: 12 }}
+                                                />
                                             )}
                                             <Divider style={{ borderColor: '#30363d' }} />
                                             <Title level={5} style={{ color: '#f0f6fc' }}>Summary</Title>
@@ -623,6 +770,32 @@ export default function ForensicsPage() {
                                             <Divider style={{ borderColor: '#30363d' }} />
                                             <Title level={5} style={{ color: '#f0f6fc' }}>Root Cause</Title>
                                             <Text style={{ color: '#8b949e' }}>{aiInsights?.root_cause || 'Root cause not available.'}</Text>
+                                            <Divider style={{ borderColor: '#30363d' }} />
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                <Title level={5} style={{ color: '#f0f6fc', margin: 0 }}>Behavioral Log Analysis (AI)</Title>
+                                                <Button size="small" type="primary" loading={logAiLoading} onClick={handleAiLogAnalysis}>
+                                                    Analyze Latest Logs
+                                                </Button>
+                                            </div>
+                                            {logAnalysis && (
+                                                <div style={{ marginTop: 12 }}>
+                                                    <Text style={{ color: '#8b949e', display: 'block', marginBottom: 8 }}>{logAnalysis.summary}</Text>
+                                                    <List
+                                                        dataSource={logAnalysis.alerts || []}
+                                                        renderItem={(alert: any) => (
+                                                            <List.Item style={{ borderColor: '#30363d' }}>
+                                                                <Tag color={alert.severity === 'High' || alert.severity === 'Critical' ? 'red' : 'orange'}>
+                                                                    {alert.severity}
+                                                                </Tag>
+                                                                <div>
+                                                                    <Text style={{ color: '#f0f6fc' }}>{alert.type}</Text>
+                                                                    <div style={{ color: '#8b949e', fontSize: 12 }}>{alert.message}</div>
+                                                                </div>
+                                                            </List.Item>
+                                                        )}
+                                                    />
+                                                </div>
+                                            )}
                                             <Divider style={{ borderColor: '#30363d' }} />
                                             <Title level={5} style={{ color: '#f0f6fc' }}>Recommendations</Title>
                                             <List
@@ -643,7 +816,7 @@ export default function ForensicsPage() {
                                 key: 'datasets',
                                 label: 'Datasets',
                                 children: (
-                                    <Space direction="vertical" size="large" style={{ width: '100%' }}>
+                                    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
                                         <div className="glass-panel" style={{ padding: 20, borderRadius: 12 }}>
                                             <Title level={4} style={{ color: '#f0f6fc', marginTop: 0 }}>Dataset Upload</Title>
                                             <Space wrap style={{ marginBottom: 12 }}>
@@ -725,6 +898,7 @@ export default function ForensicsPage() {
                                                 rowKey="id"
                                                 loading={datasetLoading}
                                                 pagination={{ pageSize: 6 }}
+                                                locale={{ emptyText: datasetLoading ? 'Loading datasets...' : 'No datasets found.' }}
                                             />
                                         </div>
                                     </Space>
@@ -734,7 +908,7 @@ export default function ForensicsPage() {
                                 key: 'sequence',
                                 label: 'Sequence Graph',
                                 children: (
-                                    <Space direction="vertical" size="large" style={{ width: '100%' }}>
+                                    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
                                         <div className="glass-panel" style={{ padding: 20, borderRadius: 12 }}>
                                             <Title level={4} style={{ color: '#f0f6fc' }}>MITRE Technique Sequence</Title>
                                             {analysis?.mitre?.length ? (
@@ -746,7 +920,7 @@ export default function ForensicsPage() {
                                         <div className="glass-panel" style={{ padding: 20, borderRadius: 12 }}>
                                             <Title level={5} style={{ color: '#f0f6fc' }}>Sequence Summary</Title>
                                             <Text style={{ color: '#8b949e' }}>
-                                                The graph maps detected techniques over time. Use it to narrate the attack chain during your demo.
+                                                The graph maps detected techniques over time. Use it to narrate the attack chain during investigations.
                                             </Text>
                                         </div>
                                     </Space>
@@ -772,7 +946,7 @@ export default function ForensicsPage() {
                                 key: 'exports',
                                 label: 'Exports',
                                 children: (
-                                    <Space direction="vertical" size="middle">
+                                    <Space orientation="vertical" size="middle">
                                         <Text style={{ color: '#8b949e' }}>
                                             Generate court-ready exports with chain-of-custody integrity.
                                         </Text>
@@ -826,9 +1000,46 @@ export default function ForensicsPage() {
                         fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
                         marginBottom: 16
                     }}>
-                        <pre style={{ color: '#e6edf3', fontSize: 13, margin: 0 }}>
-                            {selectedEvidence && JSON.stringify(selectedEvidence.content, null, 2)}
-                        </pre>
+                        {selectedEvidence?.type === 'process_list' && Array.isArray(selectedEvidence.content) ? (
+                            <Table
+                                dataSource={selectedEvidence.content}
+                                pagination={false}
+                                rowKey="pid"
+                                size="small"
+                                rowClassName={(record: { is_hidden: any; }) => record.is_hidden ? 'hidden-process-row' : ''}
+                                columns={[
+                                    { title: 'PID', dataIndex: 'pid', width: 80 },
+                                    {
+                                        title: 'Name',
+                                        dataIndex: 'name',
+                                        render: (text, record: { is_hidden: any; }) => (
+                                            <Space>
+                                                <Text style={{ color: record.is_hidden ? '#f5222d' : '#e6edf3' }}>{text}</Text>
+                                                {record.is_hidden && <Tag color="red">HIDDEN</Tag>}
+                                            </Space>
+                                        )
+                                    },
+                                    { title: 'User', dataIndex: 'username', width: 100 },
+                                    { title: 'CPU', dataIndex: 'cpu_percent', render: (v) => `${v}%`, width: 80 },
+                                    { title: 'Mem', dataIndex: 'memory_percent', render: (v) => `${v.toFixed(1)}%`, width: 80 },
+                                    {
+                                        title: 'Command',
+                                        dataIndex: 'cmdline',
+                                        render: (cmd) => (
+                                            <Tooltip title={Array.isArray(cmd) ? cmd.join(' ') : cmd}>
+                                                <Text ellipsis style={{ maxWidth: 300, color: '#8b949e' }}>
+                                                    {Array.isArray(cmd) ? cmd.join(' ') : cmd}
+                                                </Text>
+                                            </Tooltip>
+                                        )
+                                    }
+                                ]}
+                            />
+                        ) : (
+                            <pre style={{ color: '#e6edf3', fontSize: 13, margin: 0 }}>
+                                {selectedEvidence && JSON.stringify(selectedEvidence.content, null, 2)}
+                            </pre>
+                        )}
                     </div>
 
                     <Title level={5} style={{ color: '#f0f6fc' }}>Chain of Custody</Title>

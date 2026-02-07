@@ -3,10 +3,11 @@
 
 import React, { useEffect, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
-import { Table, Button, Modal, Form, Input, Tag, message, Typography, Select } from 'antd';
-import { PlusOutlined, FolderOpenOutlined } from '@ant-design/icons';
+import { Table, Button, Modal, Form, Input, Tag, message, Typography, Select, Space, Alert } from 'antd';
+import { PlusOutlined, FolderOpenOutlined, DownloadOutlined } from '@ant-design/icons';
 import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/api';
+import { exportCsv } from '@/lib/exportCsv';
 
 const { Title } = Typography;
 const { Option } = Select;
@@ -14,40 +15,44 @@ const { Option } = Select;
 export default function CasesPage() {
     const [cases, setCases] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+    const [query, setQuery] = useState('');
+    const [currentUser, setCurrentUser] = useState<any>(null);
     const [isModalVisible, setIsModalVisible] = useState(false);
     const [form] = Form.useForm();
     const router = useRouter();
 
     const fetchCases = async () => {
         setLoading(true);
-        const demo = localStorage.getItem('demoMode') === 'true';
-        if (demo) {
-            setCases([
-                { id: '101', title: 'Suspicious RDP Activity', severity: 'High', status: 'Open', description: 'Repeated RDP login failures detected on Finance Server', created_at: new Date().toISOString(), assigned_to: 'Analyst' },
-                { id: '102', title: 'Malware Outbreak', severity: 'Critical', status: 'Investigation', description: 'Ransomware.A signature detected on multiple endpoints', created_at: new Date(Date.now() - 86400000).toISOString(), assigned_to: 'Admin' },
-                { id: '103', title: 'Policy Violation', severity: 'Low', status: 'Closed', description: 'Unapproved software installation', created_at: new Date(Date.now() - 172800000).toISOString(), assigned_to: 'Viewer' },
-            ]);
-            setLoading(false);
-            return;
-        }
-
         try {
             const res = await apiFetch('/api/v1/cases', { auth: true });
             if (res.ok) {
                 setCases(await res.json());
+            } else {
+                setError('Failed to load cases');
             }
         } catch (e) {
             console.error(e);
+            setError('Failed to load cases');
         } finally {
             setLoading(false);
+            setLastUpdated(new Date().toISOString());
         }
     };
 
     useEffect(() => {
         fetchCases();
+        apiFetch('/api/v1/auth/me', { auth: true }).then(async (res) => {
+            if (res.ok) setCurrentUser(await res.json());
+        }).catch(() => {});
     }, []);
 
     const handleCreate = async (values: any) => {
+        if (!canWrite) {
+            message.error('Not authorized to create cases');
+            return;
+        }
         try {
             const res = await apiFetch('/api/v1/cases', {
                 method: 'POST',
@@ -116,6 +121,15 @@ export default function CasesPage() {
         }
     ];
 
+    const filteredCases = cases.filter((c) => {
+        const q = query.trim().toLowerCase();
+        if (!q) return true;
+        const hay = `${c.title || ''} ${c.description || ''}`.toLowerCase();
+        return hay.includes(q);
+    });
+
+    const canWrite = (currentUser?.role || '').toLowerCase() !== 'viewer';
+
     return (
         <MainLayout>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
@@ -127,19 +141,53 @@ export default function CasesPage() {
                     type="primary"
                     icon={<PlusOutlined />}
                     onClick={() => setIsModalVisible(true)}
+                    disabled={!canWrite}
                     style={{ background: '#238636', border: 'none' }}
                 >
                     New Case
                 </Button>
             </div>
+            {error && (
+                <Alert type="warning" showIcon message="Cases unavailable" description={error} style={{ marginBottom: 16 }} />
+            )}
+            {!loading && !error && filteredCases.length === 0 && (
+                <Alert type="info" showIcon message="No cases yet" description="Cases will appear when created or when alerts are linked." style={{ marginBottom: 16 }} />
+            )}
+            <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
+                <Space direction="vertical" size={0}>
+                    <span>Last updated: {lastUpdated ? new Date(lastUpdated).toLocaleTimeString() : 'N/A'}</span>
+                </Space>
+                <Space>
+                    <Input.Search
+                        placeholder="Search cases"
+                        allowClear
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        style={{ width: 240 }}
+                    />
+                    <Button
+                        icon={<DownloadOutlined />}
+                        onClick={() => exportCsv('cases', filteredCases, [
+                            { key: 'id', label: 'id' },
+                            { key: 'title', label: 'title' },
+                            { key: 'severity', label: 'severity' },
+                            { key: 'status', label: 'status' },
+                            { key: 'created_at', label: 'created_at' }
+                        ])}
+                    >
+                        Export CSV
+                    </Button>
+                </Space>
+            </Space>
 
             <Table
                 columns={columns}
-                dataSource={cases}
+                dataSource={filteredCases}
                 rowKey="id"
                 loading={loading}
                 className="glass-table"
                 pagination={{ pageSize: 10 }}
+                locale={{ emptyText: loading ? 'Loading cases...' : 'No cases found.' }}
             />
 
             <Modal

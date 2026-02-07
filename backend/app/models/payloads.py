@@ -11,7 +11,9 @@ class AgentIngest(BaseModel):
     memory_percent: float
     disk_percent: float
     network_sent_kbps: float = 0.0
+    network_sent_kbps: float = 0.0
     network_recv_kbps: float = 0.0
+    active_connections: list = []  # Added for detailed network tracking
     timestamp: Optional[str] = None
 
 class CommandRequest(BaseModel):

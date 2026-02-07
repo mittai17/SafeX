@@ -23,11 +23,11 @@ if (-not (Test-Path "backend\venv")) {
 
 # Start backend
 Write-Host "Starting Backend Server (Port 8000)..."
-Start-Process -FilePath "backend\venv\Scripts\uvicorn.exe" -ArgumentList "backend.app.main:app", "--reload", "--port", "8000"
+Start-Process -FilePath "backend\venv\Scripts\uvicorn.exe" -ArgumentList "backend.app.main:app", "--reload", "--host", "127.0.0.1", "--port", "8000"
 
 # Start frontend
 Write-Host "Starting Frontend Client (Port 3000)..."
-Start-Process -FilePath "npm" -ArgumentList "run", "dev" -WorkingDirectory "frontend"
+Start-Process -FilePath "npm" -ArgumentList "run", "dev", "--", "--hostname", "127.0.0.1", "--port", "3000" -WorkingDirectory "frontend"
 
 Write-Host "Platform is running!"
 Write-Host "Dashboard: http://localhost:3000"

@@ -3,44 +3,48 @@
 
 import React, { useEffect, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
-import { Table, Tag, Typography, Space, Button } from 'antd';
+import { Table, Tag, Typography, Space, Button, Input, Alert } from 'antd';
 import { DesktopOutlined } from '@ant-design/icons';
-import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/api';
+import { exportCsv } from '@/lib/exportCsv';
+import { DownloadOutlined } from '@ant-design/icons';
 
 const { Title } = Typography;
 
 export default function AssetsPage() {
     const [assets, setAssets] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
-    const router = useRouter();
+    const [error, setError] = useState<string | null>(null);
+    const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+    const [query, setQuery] = useState('');
 
     useEffect(() => {
         const fetchAssets = async () => {
             try {
-                const demo = localStorage.getItem('demoMode') === 'true';
-                if (demo) {
-                    setAssets([
-                        { id: '1', hostname: 'workstation-01', ip_address: '192.168.1.101', os_info: { name: 'Linux', release: '6.6' }, status: 'Online', last_heartbeat: new Date().toISOString() },
-                        { id: '2', hostname: 'server-db', ip_address: '192.168.1.10', os_info: { name: 'Linux', release: '6.1' }, status: 'Online', last_heartbeat: new Date().toISOString() }
-                    ]);
-                    setLoading(false);
-                    return;
-                }
-
                 const res = await apiFetch('/api/v1/assets/', { auth: true });
                 if (res.ok) {
                     const json = await res.json();
                     setAssets(json);
+                } else {
+                    setError('Failed to load assets');
                 }
             } catch (e) {
                 console.error(e);
+                setError('Failed to load assets');
             } finally {
                 setLoading(false);
+                setLastUpdated(new Date().toISOString());
             }
         };
         fetchAssets();
     }, []);
+
+    const filteredAssets = assets.filter((asset) => {
+        const q = query.trim().toLowerCase();
+        if (!q) return true;
+        const hay = `${asset.hostname || ''} ${asset.ip_address || ''}`.toLowerCase();
+        return hay.includes(q);
+    });
 
     const columns = [
         {
@@ -79,17 +83,52 @@ export default function AssetsPage() {
         <MainLayout>
             <Space direction="vertical" style={{ width: '100%' }} size="large">
                 <div className="glass-panel" style={{ padding: '24px', borderRadius: '12px' }}>
-                    <Title level={2} style={{ margin: 0, textShadow: '0 0 10px rgba(88, 166, 255, 0.3)' }}>
-                        <DesktopOutlined style={{ marginRight: 12, color: '#58a6ff' }} />
+                    <Title level={2} style={{ margin: 0 }}>
+                        <DesktopOutlined style={{ marginRight: 12, color: '#0969da' }} />
                         Asset Inventory
                     </Title>
                 </div>
+                {error && (
+                    <Alert type="warning" showIcon message="Assets unavailable" description={error} />
+                )}
+                {!loading && !error && filteredAssets.length === 0 && (
+                    <Alert type="info" showIcon message="No assets yet" description="Waiting for agents to check in." />
+                )}
+                <div className="glass-panel" style={{ padding: '16px 24px', borderRadius: '12px' }}>
+                    <Space style={{ width: '100%', justifyContent: 'space-between' }}>
+                        <Space direction="vertical" size={0}>
+                            <span>Last updated: {lastUpdated ? new Date(lastUpdated).toLocaleTimeString() : 'N/A'}</span>
+                        </Space>
+                        <Space>
+                            <Input.Search
+                                placeholder="Search hostname or IP"
+                                allowClear
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                                style={{ width: 240 }}
+                            />
+                            <Button
+                                icon={<DownloadOutlined />}
+                                onClick={() => exportCsv('assets', filteredAssets, [
+                                    { key: 'id', label: 'id' },
+                                    { key: 'hostname', label: 'hostname' },
+                                    { key: 'ip_address', label: 'ip_address' },
+                                    { key: 'status', label: 'status' },
+                                    { key: 'last_heartbeat', label: 'last_heartbeat' }
+                                ])}
+                            >
+                                Export CSV
+                            </Button>
+                        </Space>
+                    </Space>
+                </div>
                 <div className="glass-panel" style={{ padding: '24px', borderRadius: '12px' }}>
                     <Table
-                        dataSource={assets}
+                        dataSource={filteredAssets}
                         columns={columns}
                         rowKey="id"
                         loading={loading}
+                        locale={{ emptyText: loading ? 'Loading assets...' : 'No assets found.' }}
                     />
                 </div>
             </Space>

@@ -148,7 +148,7 @@ async def seed():
                 file_hash_sha256="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
                 s3_key="evidence/memory_dump.raw",
                 size_bytes=1024000,
-                content="[MOCK BINARY CONTENT FOR DEMO DOWNLOAD]",
+                content="",  # Seeded metadata only; real evidence content from agent uploads
                 chain_of_custody_log=json.dumps([
                     {"action": "COLLECTED", "by": "Agent:web-prod-01", "timestamp": datetime.utcnow().isoformat()},
                     {"action": "UPLOADED", "by": "API", "timestamp": datetime.utcnow().isoformat()}

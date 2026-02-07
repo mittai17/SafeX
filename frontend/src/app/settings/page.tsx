@@ -1,9 +1,9 @@
 
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
-import { Typography, Space, Card, Switch, Input, Button, Divider, Select, Form, message, Tabs } from 'antd';
+import { Typography, Space, Card, Switch, Input, Button, Divider, Select, Form, message, Tabs, List, Modal } from 'antd';
 import {
     SettingOutlined,
     BellOutlined,
@@ -11,21 +11,109 @@ import {
     DatabaseOutlined,
     UserOutlined,
     SaveOutlined,
-    RocketOutlined
+    RocketOutlined,
+    LinkOutlined,
+    KeyOutlined,
+    PlusOutlined,
+    DeleteOutlined
 } from '@ant-design/icons';
+import { apiFetch } from '@/lib/api';
 
 const { Title, Text, Paragraph } = Typography;
 
 export default function SettingsPage() {
     const [messageApi, contextHolder] = message.useMessage();
-    const [demoMode, setDemoMode] = useState(false);
+    const [webhookUrl, setWebhookUrl] = useState('');
+    const [webhookSaving, setWebhookSaving] = useState(false);
+    const [apiKeys, setApiKeys] = useState<any[]>([]);
+    const [apiKeyLoading, setApiKeyLoading] = useState(false);
+    const [newKeyName, setNewKeyName] = useState('');
+    const [createKeyModalOpen, setCreateKeyModalOpen] = useState(false);
+    const [createdKey, setCreatedKey] = useState<string | null>(null);
 
-    React.useEffect(() => {
-        setDemoMode(localStorage.getItem('demoMode') === 'true');
+    const loadWebhook = async () => {
+        try {
+            const res = await apiFetch('/api/v1/settings/webhook', { auth: true });
+            if (res.ok) {
+                const data = await res.json();
+                setWebhookUrl(data.webhook_url || '');
+            }
+        } catch (e) {
+            console.error(e);
+        }
+    };
+    const loadApiKeys = async () => {
+        setApiKeyLoading(true);
+        try {
+            const res = await apiFetch('/api/v1/settings/api-keys', { auth: true });
+            if (res.ok) setApiKeys(await res.json());
+        } catch (e) {
+            console.error(e);
+        } finally {
+            setApiKeyLoading(false);
+        }
+    };
+    useEffect(() => {
+        loadWebhook();
+        loadApiKeys();
     }, []);
 
     const handleSave = () => {
         messageApi.success('Settings saved successfully');
+    };
+    const handleSaveWebhook = async () => {
+        setWebhookSaving(true);
+        try {
+            const res = await apiFetch('/api/v1/settings/webhook', {
+                method: 'PUT',
+                auth: true,
+                json: { webhook_url: webhookUrl || null }
+            });
+            if (res.ok) {
+                messageApi.success('Webhook URL updated');
+                loadWebhook();
+            } else {
+                messageApi.error('Failed to update webhook');
+            }
+        } catch (e) {
+            messageApi.error('Failed to update webhook');
+        } finally {
+            setWebhookSaving(false);
+        }
+    };
+    const handleCreateApiKey = async () => {
+        if (!newKeyName.trim()) {
+            messageApi.warning('Enter a name for the key');
+            return;
+        }
+        try {
+            const res = await apiFetch('/api/v1/settings/api-keys', {
+                method: 'POST',
+                auth: true,
+                json: { name: newKeyName.trim() }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setCreatedKey(data.key);
+                messageApi.success('API key created. Save it now; it will not be shown again.');
+                loadApiKeys();
+            } else {
+                messageApi.error('Failed to create API key');
+            }
+        } catch (e) {
+            messageApi.error('Failed to create API key');
+        }
+    };
+    const handleRevokeKey = async (id: string) => {
+        try {
+            const res = await apiFetch(`/api/v1/settings/api-keys/${id}`, { method: 'DELETE', auth: true });
+            if (res.ok) {
+                messageApi.success('API key revoked');
+                loadApiKeys();
+            }
+        } catch (e) {
+            messageApi.error('Failed to revoke key');
+        }
     };
 
     const generalSettings = (
@@ -96,24 +184,14 @@ export default function SettingsPage() {
             <Card className="glass-panel" style={{ borderRadius: '12px' }}>
                 <Title level={4} style={{ color: '#f0f6fc', marginBottom: 24 }}>
                     <RocketOutlined style={{ marginRight: 8 }} />
-                    Demo Configuration
+                    Data Mode
                 </Title>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                        <Text style={{ color: '#f0f6fc' }}>Enable Demo Mode</Text>
-                        <br />
-                        <Text style={{ color: '#8b949e', fontSize: 12 }}>Use simulated data for presentations</Text>
-                    </div>
-                    <Switch
-                        checked={demoMode}
-                        onChange={(checked) => {
-                            setDemoMode(checked);
-                            localStorage.setItem('demoMode', checked ? 'true' : 'false');
-                            messageApi.info(`Demo Mode ${checked ? 'Enabled' : 'Disabled'}`);
-                            // Trigger full page reload to apply mock data
-                            setTimeout(() => window.location.reload(), 1000);
-                        }}
-                    />
+                <div>
+                    <Text style={{ color: '#f0f6fc' }}>Live telemetry only</Text>
+                    <br />
+                    <Text style={{ color: '#8b949e', fontSize: 12 }}>
+                        Dashboards now reflect actual system data from your environment.
+                    </Text>
                 </div>
             </Card>
         </Space>
@@ -169,6 +247,53 @@ export default function SettingsPage() {
         </Card>
     );
 
+    const integrationsSettings = (
+        <Space direction="vertical" size="large" style={{ width: '100%' }}>
+            <Card className="glass-panel" style={{ borderRadius: '12px' }}>
+                <Title level={4} style={{ color: '#f0f6fc', marginBottom: 24 }}>
+                    <LinkOutlined style={{ marginRight: 8 }} />
+                    Webhook (Slack, Teams, etc.)
+                </Title>
+                <Text style={{ color: '#8b949e', display: 'block', marginBottom: 12 }}>
+                    Critical alerts are POSTed to this URL as JSON. Use for Slack incoming webhooks or Microsoft Teams.
+                </Text>
+                <Space.Compact style={{ width: '100%', maxWidth: 480 }}>
+                    <Input
+                        placeholder="https://hooks.slack.com/..."
+                        value={webhookUrl}
+                        onChange={(e) => setWebhookUrl(e.target.value)}
+                        style={{ background: 'rgba(13,17,23,0.5)', borderColor: '#30363d', color: '#f0f6fc' }}
+                    />
+                    <Button type="primary" onClick={handleSaveWebhook} loading={webhookSaving}>Save</Button>
+                </Space.Compact>
+            </Card>
+            <Card className="glass-panel" style={{ borderRadius: '12px' }}>
+                <Title level={4} style={{ color: '#f0f6fc', marginBottom: 24 }}>
+                    <KeyOutlined style={{ marginRight: 8 }} />
+                    API Keys
+                </Title>
+                <Text style={{ color: '#8b949e', display: 'block', marginBottom: 12 }}>
+                    Create API keys for programmatic access. Use the key in the Authorization header as Bearer &lt;key&gt;.
+                </Text>
+                <Button type="primary" icon={<PlusOutlined />} onClick={() => { setNewKeyName(''); setCreatedKey(null); setCreateKeyModalOpen(true); }} style={{ marginBottom: 16 }}>
+                    Create API Key
+                </Button>
+                <List
+                    loading={apiKeyLoading}
+                    dataSource={apiKeys}
+                    renderItem={(item) => (
+                        <List.Item
+                            actions={[<Button key="revoke" type="text" danger icon={<DeleteOutlined />} onClick={() => handleRevokeKey(item.id)}>Revoke</Button>]}
+                        >
+                            <List.Item.Meta title={item.name} description={`${item.prefix} · Created ${item.created_at ? new Date(item.created_at).toLocaleDateString() : ''}`} />
+                        </List.Item>
+                    )}
+                    locale={{ emptyText: 'No API keys yet' }}
+                />
+            </Card>
+        </Space>
+    );
+
     const securitySettings = (
         <Card className="glass-panel" style={{ borderRadius: '12px' }}>
             <Title level={4} style={{ color: '#f0f6fc', marginBottom: 24 }}>
@@ -209,6 +334,7 @@ export default function SettingsPage() {
     const tabItems = [
         { key: 'general', label: 'General', children: generalSettings },
         { key: 'alerts', label: 'Alerts', children: alertSettings },
+        { key: 'integrations', label: 'Integrations', children: integrationsSettings },
         { key: 'security', label: 'Security', children: securitySettings },
     ];
 
@@ -250,6 +376,27 @@ export default function SettingsPage() {
                     style={{ color: '#f0f6fc' }}
                 />
             </Space>
+
+            <Modal
+                title="Create API Key"
+                open={createKeyModalOpen}
+                onCancel={() => { setCreateKeyModalOpen(false); setCreatedKey(null); }}
+                footer={createdKey ? [<Button key="close" type="primary" onClick={() => { setCreateKeyModalOpen(false); setCreatedKey(null); }}>Done</Button>] : [
+                    <Button key="cancel" onClick={() => setCreateKeyModalOpen(false)}>Cancel</Button>,
+                    <Button key="create" type="primary" onClick={handleCreateApiKey}>Create</Button>
+                ]}
+            >
+                {createdKey ? (
+                    <div>
+                        <Text type="danger" strong>Save this key now. It will not be shown again.</Text>
+                        <Input.TextArea readOnly value={createdKey} rows={3} style={{ marginTop: 8, fontFamily: 'monospace' }} />
+                    </div>
+                ) : (
+                    <Form.Item label="Key name" style={{ marginBottom: 0 }}>
+                        <Input placeholder="e.g. CI/CD" value={newKeyName} onChange={(e) => setNewKeyName(e.target.value)} />
+                    </Form.Item>
+                )}
+            </Modal>
         </MainLayout>
     );
 }

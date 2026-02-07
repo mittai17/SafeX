@@ -18,17 +18,18 @@ const getSeverityColor = (sev: string) => {
 
 const RecentAlarmsList = ({ data }: { data: any[] }) => {
     return (
-        <Card title="Recent Alarms" bordered={false} bodyStyle={{ padding: '0 12px' }}>
+        <Card title="Recent Alarms" variant="borderless" styles={{ body: { padding: '0 12px' } }}>
             <List
                 itemLayout="horizontal"
                 dataSource={data}
+                locale={{ emptyText: 'No recent alarms yet.' }}
                 renderItem={(item) => (
                     <List.Item>
                         <List.Item.Meta
                             avatar={<AlertOutlined style={{ fontSize: '20px', color: getSeverityColor(item.severity), marginTop: '8px' }} />}
                             title={<span style={{ fontWeight: 600 }}>{item.rule_name || item.source}</span>}
                             description={
-                                <Space direction="vertical" size={0}>
+                                <Space orientation="vertical" size={0}>
                                     <Text type="secondary" style={{ fontSize: '12px' }}>{item.description || item.message}</Text>
                                     <Text type="secondary" style={{ fontSize: '11px', opacity: 0.7 }}>
                                         {item.created_at ? new Date(item.created_at).toLocaleString() : item.time}

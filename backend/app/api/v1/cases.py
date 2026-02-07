@@ -6,7 +6,7 @@ from typing import List
 from datetime import datetime
 import json
 import os
-import requests
+from backend.app.core.ai_local import call_ollama
 from backend.app.core.db import get_session
 from backend.app.models.schema import Case, User, Alert, CaseActivityLog, Evidence
 from backend.app.models.payloads import CaseCreate, CaseUpdate
@@ -234,11 +234,6 @@ async def case_ai_report(
     log_res = await session.execute(select(CaseActivityLog).where(CaseActivityLog.case_id == case_id).order_by(CaseActivityLog.timestamp.desc()).limit(20))
     logs = log_res.scalars().all()
 
-    key = os.getenv("OPENROUTER_API_KEY")
-    model = os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini")
-    referer = os.getenv("OPENROUTER_REFERER", "http://localhost")
-    title = os.getenv("OPENROUTER_APP", "CyberGuard")
-
     context = {
         "case": {
             "title": case.title,
@@ -273,10 +268,6 @@ async def case_ai_report(
         ]
     }
 
-    if not key:
-        fallback = _case_fallback(case, alerts, evidences)
-        return {"available": False, "model": None, "error": "OPENROUTER_API_KEY not set", **fallback}
-
     prompt = [
         {
             "role": "system",
@@ -290,22 +281,7 @@ async def case_ai_report(
     ]
 
     try:
-        resp = requests.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": referer,
-                "X-Title": title
-            },
-            json={"model": model, "messages": prompt, "temperature": 0.2, "max_tokens": 500},
-            timeout=20
-        )
-        if resp.status_code != 200:
-            fallback = _case_fallback(case, alerts, evidences)
-            return {"available": False, "model": model, "error": f"OpenRouter error: {resp.status_code}", **fallback}
-
-        content = resp.json()["choices"][0]["message"]["content"]
+        content = call_ollama(prompt, timeout_s=12)
         try:
             parsed = json.loads(content)
             summary = parsed.get("summary", "")
@@ -316,7 +292,7 @@ async def case_ai_report(
             root = "Model returned non-JSON output; review summary for details."
             recs = []
 
-        return {"available": True, "model": model, "summary": summary, "root_cause": root, "recommendations": recs}
+        return {"available": True, "model": os.getenv("OLLAMA_MODEL", "mistral:7b-instruct-q5_K_M"), "summary": summary, "root_cause": root, "recommendations": recs}
     except Exception as exc:
         fallback = _case_fallback(case, alerts, evidences)
-        return {"available": False, "model": model, "error": f"OpenRouter request failed: {exc}", **fallback}
+        return {"available": False, "model": os.getenv("OLLAMA_MODEL", "mistral:7b-instruct-q5_K_M"), "error": str(exc), **fallback}

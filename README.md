@@ -14,39 +14,38 @@ The development environment includes hot-reloading and simulated agents.
 - **Backend API**: [http://localhost:8000/docs](http://localhost:8000/docs)
 - **Auth**: Disabled by default for demo speed. Enable with `REQUIRE_AUTH=true`.
 
-## 🧠 Live + Deep AI (Hybrid)
+## 🧠 Local AI (Live + Deep)
 **Live AI (Local, always-on)** runs via Ollama for fast, safe summaries and next steps.  
-**Deep AI (On-demand)** runs via OpenRouter only when a user explicitly clicks “Run Deep Analysis”.
+**Deep AI (On-demand)** also runs locally when a user explicitly clicks “Run Deep Analysis”.
 
 Recommended local model (from your Ollama list):
 ```
 OLLAMA_MODEL=mistral:7b-instruct-q5_K_M
 ```
 
-Optional Deep AI config:
-```
-OPENROUTER_API_KEY=...
-OPENROUTER_MODEL=openai/gpt-4o-mini
-```
-
 ## 🌐 Cross-Platform Start
+
+**Agent:** Run the agent as **Administrator (Windows)** or **root (Linux)** for full visibility and prevention (firewall, process/network scan, config read). The start scripts will re-launch elevated if needed.
 
 ### Windows (PowerShell)
 ```powershell
 .\start.ps1
+# Agent: run as Administrator (script will prompt to elevate if needed)
 .\agent\start_agent.ps1
 ```
 
 ### Windows (CMD)
 ```cmd
 start.cmd
+REM Agent: right-click PowerShell -> Run as Administrator, then:
 agent\start_agent.ps1
 ```
 
 ### macOS / Linux
 ```bash
 ./start.sh
-./agent/start_agent.sh
+# Agent: run as root (script will re-exec with sudo if not root)
+sudo ./agent/start_agent.sh
 ```
 
 ## 🔄 Auto-Update Scripts
@@ -69,7 +68,7 @@ scripts\update.cmd
 ## 🧩 System Services
 
 ### Linux (systemd)
-Copy service files from `deploy/systemd/` to `/etc/systemd/system/`, then:
+The agent service runs as **root** for full capability. Copy service files from `deploy/systemd/` to `/etc/systemd/system/`, then:
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable cyberguard-backend cyberguard-frontend cyberguard-agent

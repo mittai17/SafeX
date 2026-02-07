@@ -1,14 +1,16 @@
 [Unit]
-Description=CyberGuard Agent
+Description=CyberGuard Agent (run as root for full visibility and prevention)
 After=network.target
 
 [Service]
 Type=simple
+User=root
 WorkingDirectory=/opt/cyberguard
 EnvironmentFile=/opt/cyberguard/.env
 ExecStart=/opt/cyberguard/venv/bin/python agent/tracker.py
 Restart=always
 RestartSec=3
 
+# Root required for: firewall (iptables), process/network scan, config read, threat prevention
 [Install]
 WantedBy=multi-user.target

@@ -14,10 +14,10 @@ if not exist "backend\\venv" (
 )
 
 echo Starting Backend Server (Port 8000)...
-start "" backend\\venv\\Scripts\\uvicorn.exe backend.app.main:app --reload --port 8000
+start "" backend\\venv\\Scripts\\uvicorn.exe backend.app.main:app --reload --host 127.0.0.1 --port 8000
 
 echo Starting Frontend Client (Port 3000)...
-start "" /D frontend npm run dev
+start "" /D frontend npm run dev -- --hostname 127.0.0.1 --port 3000
 
 echo Platform is running!
 echo Dashboard: http://localhost:3000

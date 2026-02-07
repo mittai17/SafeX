@@ -160,6 +160,19 @@ class CaseActivityLog(SQLModel, table=True):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
     
     case: Case = Relationship(back_populates="activity_logs")
+    user: Optional["User"] = Relationship(back_populates="activity_logs")
+
+# Audit Logs
+class AuditLog(SQLModel, table=True):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    tenant_id: Optional[str] = Field(default=None, foreign_key="tenant.id")
+    user_id: Optional[str] = Field(default=None, foreign_key="user.id")
+    action: str
+    resource_type: Optional[str] = None
+    resource_id: Optional[str] = None
+    details: Optional[str] = None
+    ip_address: Optional[str] = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)
 
 # Advanced Tools (Threat Hunting, Detections, Playbooks)
 
@@ -226,4 +239,4 @@ class PlaybookRun(SQLModel, table=True):
     triggered_by: Optional[str] = None
     started_at: datetime = Field(default_factory=datetime.utcnow)
     finished_at: Optional[datetime] = None
-    user: Optional[User] = Relationship(back_populates="activity_logs")
+    # user: Optional[User] = Relationship(back_populates="activity_logs") # REMOVED: Incorrect relationship

@@ -174,7 +174,7 @@ export default function LoginPage() {
                     </Form>
 
                     <Text style={{ color: '#8b949e', fontSize: 12 }}>
-                        Demo mode: Enter any credentials to continue
+                        Use your assigned credentials to continue.
                     </Text>
                 </Space>
             </Card>
